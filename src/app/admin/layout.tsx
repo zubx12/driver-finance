@@ -83,8 +83,7 @@ export default function AdminLayout({
 }) {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  // Refreshed on every page change, so counts follow the office's work.
-  const counts = useAdminCounts(pathname);
+  const counts = useAdminCounts();
 
   const handleLogout = async () => {
     await createClient().auth.signOut();

@@ -14,6 +14,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
+import { refreshAdminCounts } from '@/lib/data/adminCounts';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -142,6 +143,7 @@ export default function AdminCorrectionsPage() {
     });
     setBusy(null);
     if (err) { setError(err.message); return; }
+    refreshAdminCounts();
     setNotice(data === 'adjusted'
       ? `${req.drivers?.name ?? 'Driver'}: correction recorded as an adjustment on this month's payout (the paid month is unchanged).`
       : `${req.drivers?.name ?? 'Driver'}: entry corrected.`);
@@ -155,6 +157,7 @@ export default function AdminCorrectionsPage() {
     });
     setBusy(null);
     if (err) { setError(err.message); return; }
+    refreshAdminCounts();
     apply(await load());
   }
 

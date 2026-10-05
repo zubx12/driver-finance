@@ -16,8 +16,10 @@ export function PortalSwitch({ to }: { to: 'driver' | 'partner' }) {
 
   useEffect(() => {
     let current = true;
-    createClient().auth.getUser().then(({ data }) => {
-      if (current) setAllowed(hasAppRole(data.user, to));
+    // Only decides whether to show a link (the portal itself is protected on the
+    // server), so the session in the browser is enough: no round trip.
+    createClient().auth.getSession().then(({ data }) => {
+      if (current) setAllowed(hasAppRole(data.session?.user, to));
     });
     return () => { current = false; };
   }, [to]);

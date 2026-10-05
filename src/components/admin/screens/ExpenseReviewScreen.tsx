@@ -5,6 +5,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { AlertCircle, CheckCircle2, Building2, Car, Undo2, Image as ImageIcon } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { refreshAdminCounts } from '@/lib/data/adminCounts';
 import { getReceiptSignedUrl } from '@/lib/data/expenses';
 
 // Driver and company expenses never reduce a vehicle's payout on their own
@@ -96,6 +97,7 @@ export default function ExpenseReviewPage() {
     });
     setBusy(null);
     if (err) { setError(err.message); return; }
+    refreshAdminCounts();
     setNotice(
       decision === 'charged' ? `SAR ${fmt(Number(row.amount))} charged to ${vehicleLabel(vehicles.find(v => v.id === vehicleId))}.`
       : decision === 'company_cost' ? `SAR ${fmt(Number(row.amount))} kept as a company cost.`

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AlertCircle, CheckCircle2, XCircle, Plus } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { refreshAdminCounts } from '@/lib/data/adminCounts';
 import { riyadhToday } from '@/lib/dates';
 
 // Drivers submit cash handovers from the app; the office confirms them, or
@@ -95,6 +96,7 @@ export default function AdminHandoversPage() {
     });
     setBusy(null);
     if (err) { setError(err.message); return; }
+    refreshAdminCounts();
     setNotice(`${row.drivers?.name ?? 'Driver'}: SAR ${fmt(row.amount)} ${decision === 'confirmed' ? 'confirmed' : 'marked as disputed'}.`);
     apply(await fetchHandovers(filter));
   };
@@ -123,6 +125,7 @@ export default function AdminHandoversPage() {
     });
     setBusy(null);
     if (err) { setError(err.message); return; }
+    refreshAdminCounts();
     setNotice(`${driver.name}: SAR ${fmt(amount)} recorded and confirmed.`);
     setForm({ driverId: '', amount: '', date: riyadhToday(), method: 'cash', reference: '' });
     setShowForm(false);

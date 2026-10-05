@@ -3,8 +3,11 @@
 import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 
-// What is waiting for the office (get_admin_nav_counts): one call, used by the
-// sidebar and by the tabs of Inbox and Vouchers. Refreshed when a page opens.
+// What is waiting for the office (get_admin_nav_counts), shown on the menu and
+// on the Inbox / Vouchers tabs. One shared request: the menu and the tabs use
+// the same answer, which is kept for a minute and refreshed every 3 minutes
+// or when the window regains focus. (It used to be fetched again on every
+// click, a round trip to the database each time.)
 
 export interface AdminCounts {
   inbox: number;
@@ -15,17 +18,51 @@ export interface AdminCounts {
   vouchers_owed_to_partners: number;
 }
 
-export function useAdminCounts(refreshKey?: unknown): AdminCounts | null {
-  const [counts, setCounts] = useState<AdminCounts | null>(null);
+const FRESH_MS = 60_000;
+const REFRESH_MS = 180_000;
+
+let cached: AdminCounts | null = null;
+let cachedAt = 0;
+let inFlight: Promise<AdminCounts | null> | null = null;
+const listeners = new Set<(c: AdminCounts) => void>();
+
+function load(force = false): Promise<AdminCounts | null> {
+  if (!force && cached && Date.now() - cachedAt < FRESH_MS) return Promise.resolve(cached);
+  if (inFlight) return inFlight;
+  inFlight = Promise.resolve(createClient().rpc('get_admin_nav_counts'))
+    .then(({ data, error }) => {
+      // Counts are a convenience: if they fail, the menu simply shows none.
+      if (!error && data) {
+        cached = data as AdminCounts;
+        cachedAt = Date.now();
+        listeners.forEach(l => l(cached!));
+      }
+      return cached;
+    })
+    .finally(() => { inFlight = null; });
+  return inFlight;
+}
+
+/** Ask for fresh counts now (e.g. after confirming a handover). */
+export function refreshAdminCounts(): void {
+  void load(true);
+}
+
+export function useAdminCounts(): AdminCounts | null {
+  const [counts, setCounts] = useState<AdminCounts | null>(cached);
 
   useEffect(() => {
-    let current = true;
-    createClient().rpc('get_admin_nav_counts').then(({ data, error }) => {
-      // Counts are a convenience: if they fail, the menu simply shows none.
-      if (current && !error && data) setCounts(data as AdminCounts);
-    });
-    return () => { current = false; };
-  }, [refreshKey]);
+    listeners.add(setCounts);
+    void load();
+    const timer = setInterval(() => void load(true), REFRESH_MS);
+    const onFocus = () => void load();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      listeners.delete(setCounts);
+      clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, []);
 
   return counts;
 }

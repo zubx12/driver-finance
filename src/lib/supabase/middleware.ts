@@ -24,10 +24,17 @@ export async function updateSession(request: NextRequest) {
     }
   )
 
-  // IMPORTANT: Do not run any code between createServerClient and supabase.auth.getUser()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  // IMPORTANT: Do not run any code between createServerClient and the auth call.
+  // getClaims() verifies the login's signature locally with the project's
+  // public signing key (ES256, fetched once and cached) and refreshes an
+  // expired session, so a page no longer waits for a round trip to the auth
+  // server in Seoul on every click (getUser() asked the server each time).
+  // Only app_metadata is needed here (roles); RLS stays the security boundary.
+  const { data } = await supabase.auth.getClaims()
+  const claims = data?.claims
+  const user = claims
+    ? { app_metadata: (claims.app_metadata ?? {}) as Record<string, unknown> }
+    : null
 
   const pathname = request.nextUrl.pathname
   const isAuthRoute = pathname.startsWith('/login')

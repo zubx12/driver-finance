@@ -65,7 +65,8 @@ export function DriverReportsTab({ driverId, month, driver, vehicle, rides, expe
     fetchDriverStatement(driverId, month)
       .then(s => { if (current) setStatement(s); })
       .catch(e => { if (current) setError((e as Error).message); });
-    createClient().auth.getUser().then(({ data }) => { if (current) setGeneratedBy(data.user?.email ?? null); });
+    // Who is generating the report (display only): read from the session in the browser, no server round trip.
+    createClient().auth.getSession().then(({ data }) => { if (current) setGeneratedBy(data.session?.user.email ?? null); });
     return () => { current = false; };
   }, [driverId, month]);
 
