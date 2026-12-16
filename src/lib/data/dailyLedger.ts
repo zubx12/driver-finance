@@ -1,0 +1,569 @@
+import type { CsvCell } from '@/lib/csv';
+import type { DateRange } from '@/lib/dates';
+
+export interface RangeRide {
+  id: string;
+  ride_date: string;
+  amount: number;
+  payment_method: string;
+  payment_status?: string | null;
+  payer_name?: string | null;
+  vehicle_plate?: string | null;
+  driver_name?: string | null;
+  driver_code?: string | null;
+  reference?: string | null;
+}
+
+export interface RangeExpense {
+  id: string;
+  expense_date: string;
+  amount: number;
+  category: string;
+  payment_method?: string | null;
+  paid_by?: string | null;
+  allocation?: string | null;
+  vehicle_plate?: string | null;
+  driver_name?: string | null;
+  description?: string | null;
+  receipt_image_url?: string | null;
+}
+
+export interface DriverRangeSummary {
+  rides_count: number;
+  cash_rides: number;
+  voucher_rides: number;
+  total_revenue: number;
+  cash_revenue: number;
+  voucher_revenue: number;
+  other_revenue?: number;
+  vouchers_outstanding: number;
+  expenses_total: number;
+  expenses_paid_by_driver: number;
+  handovers_confirmed: number;
+}
+
+export interface VehicleRangeSummary {
+  rides_count: number;
+  cash_rides: number;
+  voucher_rides: number;
+  total_revenue: number;
+  cash_revenue: number;
+  voucher_revenue: number;
+  other_revenue?: number;
+  vouchers_outstanding: number;
+  expenses_total: number;
+  net_revenue: number;
+}
+
+export interface DriverLiveBalance {
+  driver_id: string;
+  as_of: string;
+  last_closed_month: string | null;
+  unclosed_from: string | null;
+  opening_balance: number;
+  cash_collected: number;
+  vouchers_collected: number;
+  expenses_paid: number;
+  driver_pay: number;
+  estimated_pay?: number;
+  total_driver_pay?: number;
+  draft_driver_pay: number;
+  handovers_confirmed: number;
+  handovers_submitted_count: number;
+  handovers_submitted: number;
+  running_balance: number;
+}
+
+export interface DriverRangeRecords {
+  start: string;
+  end: string;
+  summary: DriverRangeSummary;
+  rides: RangeRide[];
+  expenses: RangeExpense[];
+}
+
+export interface VehicleRangeRecords {
+  start: string;
+  end: string;
+  vehicle: {
+    id: string;
+    make: string;
+    model: string;
+    year: number | null;
+    plate_number: string;
+    status: string;
+  };
+  summary: VehicleRangeSummary;
+  rides: RangeRide[];
+  expenses: RangeExpense[];
+}
+
+export interface DailyLedgerRow {
+  sr: number;
+  id: string;
+  kind: 'ride' | 'expense';
+  date: string;
+  description: string;
+  subtitle: string | null;
+  cashRevenue: number;
+  otherRevenue: number;
+  vouchersByPayer: Record<string, number>;
+  expenseAmount: number;
+  remarks: string;
+  paymentMethod?: string;
+  paymentStatus?: string | null;
+  receiptImageUrl?: string | null;
+}
+
+export interface DailyLedgerModel {
+  payerColumns: string[];
+  hasOtherRevenue: boolean;
+  rows: DailyLedgerRow[];
+  totals: {
+    cashRevenue: number;
+    otherRevenue: number;
+    vouchersByPayer: Record<string, number>;
+    voucherTotal: number;
+    expenseAmount: number;
+    totalRevenue: number;
+    netRevenue: number;
+  };
+}
+
+/** True when the receipt_image_url points to a real uploaded Storage file (not admin-entry sentinel). */
+export function hasUploadedReceipt(path?: string | null): boolean {
+  return Boolean(path && !path.endsWith('/admin-entry'));
+}
+
+/** Formats YYYY-MM-DD as DD/MM/YYYY for daily accounting tables. */
+export function formatLedgerDate(isoDate: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate);
+  if (!m) return isoDate;
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+/** Formats YYYY-MM-DD range nicely for headings, e.g. '01 Nov 2026 – 30 Nov 2026'. */
+export function formatRangeLabel(start: string, end: string): string {
+  const fmt = (d: string) =>
+    new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+  return start === end ? fmt(start) : `${fmt(start)} – ${fmt(end)}`;
+}
+
+function payerColumnKey(ride: RangeRide): string {
+  const name = ride.payer_name?.trim();
+  return name ? name : 'Other';
+}
+
+const PAID_BY_LABELS: Record<string, string> = {
+  driver: 'Paid by Driver',
+  company: 'Paid by Company',
+  office: 'Paid by Office',
+};
+
+function toMoneyNumber(v: unknown): number {
+  const n = Number(v ?? 0);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+}
+
+/**
+ * Builds a unified chronological ledger combining rides and expenses with
+ * dynamic `<Payer> Voucher` columns (matching the corporate Excel/PDF ledger).
+ */
+export function buildDailyLedger(
+  rides: RangeRide[],
+  expenses: RangeExpense[],
+  context: 'driver' | 'vehicle'
+): DailyLedgerModel {
+  const payerSet = new Set<string>();
+  for (const r of rides) {
+    if (r.payment_method === 'Voucher') {
+      payerSet.add(payerColumnKey(r));
+    }
+  }
+  const payerColumns = Array.from(payerSet).sort((a, b) => {
+    if (a === 'Other') return 1;
+    if (b === 'Other') return -1;
+    return a.localeCompare(b);
+  });
+
+  type UnnumberedEntry = Omit<DailyLedgerRow, 'sr'> & { sortOrder: number };
+  const entries: UnnumberedEntry[] = [];
+
+  for (const r of rides) {
+    const amount = toMoneyNumber(r.amount);
+    const isCash = r.payment_method === 'Cash';
+    const isVoucher = r.payment_method === 'Voucher';
+    const isOther = !isCash && !isVoucher;
+    const vouchersByPayer: Record<string, number> = {};
+    for (const p of payerColumns) vouchersByPayer[p] = 0;
+    if (isVoucher) {
+      vouchersByPayer[payerColumnKey(r)] = amount;
+    }
+
+    const description =
+      r.reference?.trim() ||
+      (isCash
+        ? 'Cash Ride'
+        : isVoucher
+          ? `${r.payer_name?.trim() || 'Voucher'} Ride`
+          : `${r.payment_method} Ride`);
+
+    const subtitle =
+      context === 'vehicle'
+        ? [r.driver_name, r.driver_code ? `(${r.driver_code})` : null].filter(Boolean).join(' ') || null
+        : null;
+
+    const remarks = isCash
+      ? 'Cash'
+      : isVoucher
+        ? r.payment_status === 'Outstanding'
+          ? 'Voucher · Outstanding'
+          : r.payment_status === 'Collected'
+            ? 'Voucher · Collected'
+            : 'Voucher'
+        : r.payment_method;
+
+    entries.push({
+      id: r.id,
+      kind: 'ride',
+      date: r.ride_date,
+      sortOrder: 0,
+      description,
+      subtitle,
+      cashRevenue: isCash ? amount : 0,
+      otherRevenue: isOther ? amount : 0,
+      vouchersByPayer,
+      expenseAmount: 0,
+      remarks,
+      paymentMethod: r.payment_method,
+      paymentStatus: r.payment_status ?? null,
+    });
+  }
+
+  for (const e of expenses) {
+    const amount = toMoneyNumber(e.amount);
+    const vouchersByPayer: Record<string, number> = {};
+    for (const p of payerColumns) vouchersByPayer[p] = 0;
+
+    const description = [e.category, e.description?.trim()].filter(Boolean).join(' — ') || 'Expense';
+    const subtitle =
+      context === 'vehicle'
+        ? e.driver_name ?? null
+        : e.allocation === 'Company'
+          ? 'Company Cost'
+          : null;
+
+    const paidLabel = (e.paid_by && PAID_BY_LABELS[e.paid_by]) ?? 'Paid by Company';
+    const remarks =
+      e.allocation === 'Company'
+        ? `${paidLabel} · Company`
+        : e.allocation === 'Driver'
+          ? `${paidLabel} · Driver`
+          : paidLabel;
+
+    entries.push({
+      id: e.id,
+      kind: 'expense',
+      date: e.expense_date,
+      sortOrder: 1,
+      description,
+      subtitle,
+      cashRevenue: 0,
+      otherRevenue: 0,
+      vouchersByPayer,
+      expenseAmount: amount,
+      remarks,
+      receiptImageUrl: e.receipt_image_url ?? null,
+    });
+  }
+
+  entries.sort((a, b) => {
+    if (a.date !== b.date) return a.date.localeCompare(b.date);
+    if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+    return a.id.localeCompare(b.id);
+  });
+
+  const totalsVouchers: Record<string, number> = {};
+  for (const p of payerColumns) totalsVouchers[p] = 0;
+
+  let cashTotal = 0;
+  let otherTotal = 0;
+  let expenseTotal = 0;
+
+  const rows: DailyLedgerRow[] = entries.map((entry, idx) => {
+    cashTotal += entry.cashRevenue;
+    otherTotal += entry.otherRevenue;
+    expenseTotal += entry.expenseAmount;
+    for (const p of payerColumns) {
+      totalsVouchers[p] += entry.vouchersByPayer[p] ?? 0;
+    }
+    return {
+      sr: idx + 1,
+      id: entry.id,
+      kind: entry.kind,
+      date: entry.date,
+      description: entry.description,
+      subtitle: entry.subtitle,
+      cashRevenue: entry.cashRevenue,
+      otherRevenue: entry.otherRevenue,
+      vouchersByPayer: entry.vouchersByPayer,
+      expenseAmount: entry.expenseAmount,
+      remarks: entry.remarks,
+      paymentMethod: entry.paymentMethod,
+      paymentStatus: entry.paymentStatus,
+      receiptImageUrl: entry.receiptImageUrl,
+    };
+  });
+
+  const voucherTotal = Object.values(totalsVouchers).reduce((s, v) => s + v, 0);
+  const totalRevenue = Math.round((cashTotal + voucherTotal + otherTotal) * 100) / 100;
+  const roundedExpense = Math.round(expenseTotal * 100) / 100;
+
+  return {
+    payerColumns,
+    hasOtherRevenue: otherTotal > 0,
+    rows,
+    totals: {
+      cashRevenue: Math.round(cashTotal * 100) / 100,
+      otherRevenue: Math.round(otherTotal * 100) / 100,
+      vouchersByPayer: Object.fromEntries(
+        Object.entries(totalsVouchers).map(([k, v]) => [k, Math.round(v * 100) / 100])
+      ),
+      voucherTotal: Math.round(voucherTotal * 100) / 100,
+      expenseAmount: roundedExpense,
+      totalRevenue,
+      netRevenue: Math.round((totalRevenue - roundedExpense) * 100) / 100,
+    },
+  };
+}
+
+function buildLedgerCsvRows(
+  entityLabel: string,
+  range: DateRange,
+  summary: {
+    rides_count: number;
+    total_revenue: number;
+    cash_revenue: number;
+    voucher_revenue: number;
+    expenses_total: number;
+  },
+  ledger: DailyLedgerModel
+): CsvCell[][] {
+  const net = Math.round((Number(summary.total_revenue) - Number(summary.expenses_total)) * 100) / 100;
+  const rows: CsvCell[][] = [
+    [entityLabel],
+    ['Period', `${range.start} to ${range.end}`],
+    ['Bookings', summary.rides_count],
+    ['Total Revenue (SAR)', summary.total_revenue],
+    ['Cash Revenue (SAR)', summary.cash_revenue],
+    ['Voucher Revenue (SAR)', summary.voucher_revenue],
+    ['Total Expenses (SAR)', summary.expenses_total],
+    ['Net Revenue (SAR)', net],
+    [],
+    [
+      'Sr.',
+      'Date',
+      'Description',
+      'Cash Revenue',
+      ...ledger.payerColumns.map((p) => `${p} Voucher`),
+      ...(ledger.hasOtherRevenue ? ['Card / Transfer'] : []),
+      'Expense Amount',
+      'Remarks',
+    ],
+  ];
+
+  for (const row of ledger.rows) {
+    const desc = row.subtitle ? `${row.description} (${row.subtitle})` : row.description;
+    rows.push([
+      row.sr,
+      formatLedgerDate(row.date),
+      desc,
+      row.cashRevenue || '',
+      ...ledger.payerColumns.map((p) => row.vouchersByPayer[p] || ''),
+      ...(ledger.hasOtherRevenue ? [row.otherRevenue || ''] : []),
+      row.expenseAmount || '',
+      row.remarks,
+    ]);
+  }
+
+  rows.push([
+    '',
+    '',
+    'TOTAL',
+    ledger.totals.cashRevenue,
+    ...ledger.payerColumns.map((p) => ledger.totals.vouchersByPayer[p] ?? 0),
+    ...(ledger.hasOtherRevenue ? [ledger.totals.otherRevenue] : []),
+    ledger.totals.expenseAmount,
+    `Net SAR ${ledger.totals.netRevenue}`,
+  ]);
+
+  return rows;
+}
+
+export function driverRangeCsv(
+  driverLabel: string,
+  range: DateRange,
+  records: DriverRangeRecords
+): CsvCell[][] {
+  const ledger = buildDailyLedger(records.rides, records.expenses, 'driver');
+  return buildLedgerCsvRows(`Driver Ledger — ${driverLabel}`, range, records.summary, ledger);
+}
+
+export function vehicleRangeCsv(
+  vehicleLabel: string,
+  range: DateRange,
+  records: VehicleRangeRecords
+): CsvCell[][] {
+  const ledger = buildDailyLedger(records.rides, records.expenses, 'vehicle');
+  return buildLedgerCsvRows(`Vehicle Ledger — ${vehicleLabel}`, range, records.summary, ledger);
+}
+
+export interface VoucherLedgerRow {
+  sr: number;
+  id: string;
+  date: string;
+  payer: string;
+  reference: string;
+  driverName: string | null;
+  vehiclePlate: string | null;
+  amount: number;
+  status: string;
+}
+
+export interface VoucherLedgerModel {
+  rows: VoucherLedgerRow[];
+  byPayer: { payer: string; count: number; total: number; outstanding: number; collected: number }[];
+  totals: {
+    count: number;
+    total: number;
+    collected: number;
+    outstanding: number;
+  };
+}
+
+/**
+ * Extracts only Voucher rides ordered chronologically and aggregates
+ * Collected vs Outstanding totals overall and per payer.
+ */
+export function buildVoucherLedger(rides: RangeRide[]): VoucherLedgerModel {
+  const vouchers = rides
+    .filter((r) => r.payment_method === 'Voucher')
+    .slice()
+    .sort((a, b) => {
+      if (a.ride_date !== b.ride_date) return a.ride_date.localeCompare(b.ride_date);
+      return a.id.localeCompare(b.id);
+    });
+
+  const payerMap = new Map<
+    string,
+    { payer: string; count: number; total: number; collected: number; outstanding: number }
+  >();
+
+  let total = 0;
+  let collected = 0;
+  let outstanding = 0;
+
+  const rows: VoucherLedgerRow[] = vouchers.map((r, idx) => {
+    const amount = toMoneyNumber(r.amount);
+    const payer = r.payer_name?.trim() || 'Other';
+    const status = r.payment_status === 'Collected' ? 'Collected' : 'Outstanding';
+
+    total += amount;
+    if (status === 'Collected') collected += amount;
+    else outstanding += amount;
+
+    const existing = payerMap.get(payer) ?? {
+      payer,
+      count: 0,
+      total: 0,
+      collected: 0,
+      outstanding: 0,
+    };
+    existing.count += 1;
+    existing.total += amount;
+    if (status === 'Collected') existing.collected += amount;
+    else existing.outstanding += amount;
+    payerMap.set(payer, existing);
+
+    return {
+      sr: idx + 1,
+      id: r.id,
+      date: r.ride_date,
+      payer,
+      reference: r.reference?.trim() || `${payer} Voucher`,
+      driverName: r.driver_name ?? null,
+      vehiclePlate: r.vehicle_plate ?? null,
+      amount,
+      status,
+    };
+  });
+
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+
+  return {
+    rows,
+    byPayer: Array.from(payerMap.values())
+      .map((p) => ({
+        ...p,
+        total: round2(p.total),
+        collected: round2(p.collected),
+        outstanding: round2(p.outstanding),
+      }))
+      .sort((a, b) => b.total - a.total),
+    totals: {
+      count: rows.length,
+      total: round2(total),
+      collected: round2(collected),
+      outstanding: round2(outstanding),
+    },
+  };
+}
+
+export function vouchersRangeCsv(
+  title: string,
+  range: DateRange,
+  rides: RangeRide[]
+): CsvCell[][] {
+  const model = buildVoucherLedger(rides);
+  const rows: CsvCell[][] = [
+    [title],
+    ['Period', `${range.start} to ${range.end}`],
+    ['Total Vouchers', model.totals.count],
+    ['Total Amount (SAR)', model.totals.total],
+    ['Collected (SAR)', model.totals.collected],
+    ['Outstanding (SAR)', model.totals.outstanding],
+    [],
+    ['Sr.', 'Date', 'Payer', 'Reference / Route', 'Driver', 'Vehicle', 'Amount (SAR)', 'Status'],
+  ];
+
+  for (const r of model.rows) {
+    rows.push([
+      r.sr,
+      formatLedgerDate(r.date),
+      r.payer,
+      r.reference,
+      r.driverName ?? '',
+      r.vehiclePlate ?? '',
+      r.amount,
+      r.status,
+    ]);
+  }
+
+  rows.push([
+    '',
+    '',
+    'TOTAL',
+    `${model.totals.count} vouchers`,
+    '',
+    '',
+    model.totals.total,
+    `Outstanding SAR ${model.totals.outstanding}`,
+  ]);
+
+  return rows;
+}

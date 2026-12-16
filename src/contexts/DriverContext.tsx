@@ -8,6 +8,12 @@ interface DriverProfile {
   driverId: string;
   driverName: string;
   username: string;
+  phone: string | null;
+  iqamaNumber: string | null;
+  agreementNotes: string | null;
+  agreementVersion: number;
+  agreementAcceptedAt: string | null;
+  agreementAcceptedVersion: number | null;
   status: string;
   vehicleId: string | null;
   vehicleMake: string;
@@ -30,6 +36,12 @@ const defaultProfile: DriverProfile = {
   driverId: '',
   driverName: '',
   username: '',
+  phone: null,
+  iqamaNumber: null,
+  agreementNotes: null,
+  agreementVersion: 1,
+  agreementAcceptedAt: null,
+  agreementAcceptedVersion: null,
   status: 'Active',
   vehicleId: null,
   vehicleMake: '',
@@ -52,10 +64,12 @@ export function DriverProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<DriverProfile>(defaultProfile);
   const [loading, setLoading] = useState(true);
   const [accountClosed, setAccountClosed] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
 
-  const load = async () => {
-    setLoading(true);
-    const supabase = createClient();
+  useEffect(() => {
+    let active = true;
+    async function loadDriver() {
+      const supabase = createClient();
 
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) { window.location.href = '/login'; return; }
@@ -63,7 +77,7 @@ export function DriverProvider({ children }: { children: ReactNode }) {
     // Get driver record linked to this auth user
     const { data: driver } = await supabase
       .from('drivers')
-      .select('id, name, username, status, vehicle_id')
+      .select('id, name, username, phone, iqama_number, agreement_notes, agreement_version, agreement_accepted_at, agreement_accepted_version, status, vehicle_id')
       .eq('linked_auth_id', user.id)
       .single();
 
@@ -119,6 +133,12 @@ export function DriverProvider({ children }: { children: ReactNode }) {
       driverId: driver.id,
       driverName: driver.name,
       username: driver.username ?? user.email?.split('@')[0] ?? '',
+      phone: driver.phone ?? null,
+      iqamaNumber: driver.iqama_number ?? null,
+      agreementNotes: driver.agreement_notes ?? null,
+      agreementVersion: driver.agreement_version ?? 1,
+      agreementAcceptedAt: driver.agreement_accepted_at ?? null,
+      agreementAcceptedVersion: driver.agreement_accepted_version ?? null,
       status: driver.status,
       vehicleId: driver.vehicle_id,
       vehicleMake,
@@ -141,13 +161,19 @@ export function DriverProvider({ children }: { children: ReactNode }) {
       console.warn('[Hydrate] Failed to pull server data into Dexie:', err);
     }
 
-    setLoading(false);
+    if (active) setLoading(false);
+    }
+    void loadDriver();
+    return () => { active = false; };
+  }, [reloadTick]);
+
+  const reload = () => {
+    setLoading(true);
+    setReloadTick((t) => t + 1);
   };
 
-  useEffect(() => { load(); }, []);
-
   return (
-    <DriverContext.Provider value={{ ...profile, loading, accountClosed, reload: load }}>
+    <DriverContext.Provider value={{ ...profile, loading, accountClosed, reload }}>
       {children}
     </DriverContext.Provider>
   );

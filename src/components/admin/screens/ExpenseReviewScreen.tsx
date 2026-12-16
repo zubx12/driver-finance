@@ -7,6 +7,7 @@ import { AlertCircle, CheckCircle2, Building2, Car, Undo2, Image as ImageIcon } 
 import { createClient } from '@/lib/supabase/client';
 import { refreshAdminCounts } from '@/lib/data/adminCounts';
 import { getReceiptSignedUrl } from '@/lib/data/expenses';
+import { formatAmount } from '@/lib/format';
 
 // Driver and company expenses never reduce a vehicle's payout on their own
 // (docs/payout-rules.md, D5). Here the office decides, per expense: keep it as
@@ -38,7 +39,7 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: 'all', label: 'All' },
 ];
 
-const fmt = (n: number) => n.toLocaleString('en-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmt = formatAmount;
 const vehicleLabel = (v?: Vehicle) => (v ? `${v.make} ${v.model} (${v.plate_number})` : 'Unknown vehicle');
 
 async function fetchExpenses(filter: Filter): Promise<{ rows?: ExpenseRow[]; total?: number; error?: string }> {
@@ -173,7 +174,7 @@ export default function ExpenseReviewPage() {
                         {row.description && <> · {row.description}</>}
                       </div>
                       {row.review_status !== 'unreviewed' && (
-                        <div className="text-xs mt-1 font-medium text-indigo-600 dark:text-indigo-400">
+                        <div className="text-xs mt-1 font-medium text-navy dark:text-gold">
                           {row.review_status === 'company_cost'
                             ? 'Kept as a company cost'
                             : `Charged to ${vehicleLabel(vehicles.find(v => v.id === row.charged_vehicle_id))}`}
@@ -182,9 +183,11 @@ export default function ExpenseReviewPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      <Button variant="ghost" size="sm" className="gap-1 text-xs" onClick={() => openReceipt(row.receipt_image_url)}>
-                        <ImageIcon className="h-3.5 w-3.5" />Receipt
-                      </Button>
+                      {row.receipt_image_url && !row.receipt_image_url.endsWith('/admin-entry') && (
+                        <Button variant="ghost" size="sm" className="gap-1 text-xs" onClick={() => openReceipt(row.receipt_image_url)}>
+                          <ImageIcon className="h-3.5 w-3.5" />Receipt
+                        </Button>
+                      )}
                       {row.review_status === 'unreviewed' ? (
                         <>
                           <Button variant="outline" size="sm" className="gap-1 text-xs rounded-lg" disabled={busy === row.id}
@@ -200,7 +203,7 @@ export default function ExpenseReviewPage() {
                             <option value="">Choose vehicle…</option>
                             {vehicles.map(v => <option key={v.id} value={v.id}>{vehicleLabel(v)}</option>)}
                           </select>
-                          <Button size="sm" className="gap-1 text-xs rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white" disabled={busy === row.id || !selected}
+                          <Button size="sm" className="gap-1 text-xs rounded-lg bg-navy hover:bg-navy-deep text-white" disabled={busy === row.id || !selected}
                             onClick={() => decide(row, 'charged')}>
                             <Car className="h-3.5 w-3.5" />Charge
                           </Button>

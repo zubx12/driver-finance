@@ -2,13 +2,12 @@
 -- Run with: supabase test db
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT plan(10);
+SELECT plan(8);
 
 -- ─── Fixtures ────────────────────────────────────────────────────────────────
 INSERT INTO auth.users (id, email) VALUES
   ('00000000-0000-0000-0000-00000000000a', 'admin@test.local'),
-  ('00000000-0000-0000-0000-0000000000d1', 'd1@test.local'),
-  ('00000000-0000-0000-0000-0000000000e1', 'p1@test.local');
+  ('00000000-0000-0000-0000-0000000000d1', 'd1@test.local');
 
 INSERT INTO public.vehicles (id, make, model, year, plate_number) VALUES
   ('a7000000-0000-0000-0000-000000000001', 'Toyota', 'Camry', 2024, 'AH-1'),
@@ -18,10 +17,6 @@ INSERT INTO public.drivers (id, name, linked_auth_id) VALUES
   ('b7000000-0000-0000-0000-000000000001', 'Ali', '00000000-0000-0000-0000-0000000000d1'),
   ('b7000000-0000-0000-0000-000000000002', 'Omar', NULL),
   ('b7000000-0000-0000-0000-000000000003', 'Saeed', NULL);
-INSERT INTO public.partners (id, name, linked_auth_id) VALUES
-  ('c7000000-0000-0000-0000-000000000001', 'Camry Partner', '00000000-0000-0000-0000-0000000000e1');
-INSERT INTO public.vehicle_partners (vehicle_id, partner_id, percentage, effective_from)
-VALUES ('a7000000-0000-0000-0000-000000000001', 'c7000000-0000-0000-0000-000000000001', 100, '2020-01-01');
 
 -- ─── Admin moves drivers on chosen dates ─────────────────────────────────────
 SET LOCAL ROLE authenticated;
@@ -54,12 +49,6 @@ SELECT throws_ok($$ INSERT INTO public.driver_vehicle_assignments (driver_id, ve
 
 -- ─── Who can see what ────────────────────────────────────────────────────────
 SET LOCAL ROLE authenticated;
-SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000e1","role":"authenticated","app_metadata":{"role":"partner"}}';
-SELECT is((SELECT count(*) FROM public.get_assignment_history('a7000000-0000-0000-0000-000000000001')), 2::bigint,
-  'the Camry partner sees who drove the Camry and when');
-SELECT is((SELECT count(*) FROM public.get_assignment_history('a7000000-0000-0000-0000-000000000002')), 0::bigint,
-  'the Camry partner does not see other vehicles');
-
 SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000d1","role":"authenticated","app_metadata":{"role":"driver"}}';
 SELECT is((SELECT count(*) FROM public.get_assignment_history()), 2::bigint,
   'a driver sees only their own history');

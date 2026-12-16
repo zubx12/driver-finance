@@ -2,7 +2,7 @@
 -- Run with: supabase test db
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT plan(16);
+SELECT plan(14);
 
 -- ─── Fixtures (as the migration owner) ───────────────────────────────────────
 -- Only this test's vehicle counts (other vehicles are set aside; rolled back).
@@ -13,9 +13,6 @@ INSERT INTO auth.users (id, email) VALUES
   ('00000000-0000-0000-0000-0000000000d1', 'd1@test.local');
 INSERT INTO public.vehicles (id, make, model, year, plate_number, status) VALUES
   ('a7700000-0000-0000-0000-000000000001', 'Hyundai', 'Staria', 2025, 'CLOSE-1', 'Active');
-INSERT INTO public.partners (id, name) VALUES ('a7710000-0000-0000-0000-000000000001', 'Close Partner');
-INSERT INTO public.vehicle_partners (vehicle_id, partner_id, percentage, effective_from) VALUES
-  ('a7700000-0000-0000-0000-000000000001', 'a7710000-0000-0000-0000-000000000001', 100, '2026-01-01');
 INSERT INTO public.drivers (id, name, linked_auth_id) VALUES
   ('a7720000-0000-0000-0000-000000000001', 'Close Driver', '00000000-0000-0000-0000-0000000000d1');
 INSERT INTO public.driver_compensation
@@ -61,12 +58,6 @@ SELECT is((public.get_month_close_status('2026-07-01') #>> '{drivers,0,closing_b
   'step 2: the driver owes the office 2,000');
 SELECT public.close_driver_settlement('a7720000-0000-0000-0000-000000000001', '2026-07-01', 2000, 'cash', 'R-JUL');
 SELECT is((public.get_month_close_status('2026-07-01') #>> '{drivers,0,status}'), 'closed', 'step 2: the driver is settled');
-
--- 3. Partner
-SELECT is((public.get_month_close_status('2026-07-01') -> 'open_items'),
-  '["Close Partner''s share for CLOSE-1 is not paid"]'::jsonb, 'step 3: only the partner payment is left');
-SELECT public.pay_partner_settlement((SELECT (x ->> 'settlement_id')::uuid
-  FROM jsonb_array_elements(public.get_month_close_status('2026-07-01') -> 'shares') x), 'bank_transfer', 'TRX-JUL');
 SELECT ok((public.get_month_close_status('2026-07-01') ->> 'ready_to_close')::boolean, 'everything done: ready to close');
 
 -- ─── Sign-off ────────────────────────────────────────────────────────────────

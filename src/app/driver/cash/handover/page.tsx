@@ -83,7 +83,7 @@ export default function CashHandoverPage() {
                   required
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
-                  className="text-3xl h-16 pl-4 font-bold rounded-xl border-zinc-300 dark:border-zinc-700 focus-visible:ring-indigo-500"
+                  className="text-3xl h-16 pl-4 font-bold rounded-xl border-zinc-300 dark:border-zinc-700 focus-visible:ring-navy"
                 />
                 <div className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-400 font-medium">
                   SAR
@@ -100,7 +100,7 @@ export default function CashHandoverPage() {
                 value={handedTo}
                 onChange={(e) => setHandedTo(e.target.value)}
                 required
-                className="flex h-12 w-full rounded-xl border border-zinc-300 bg-transparent px-3 py-1 text-base shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-950"
+                className="flex h-12 w-full rounded-xl border border-zinc-300 bg-transparent px-3 py-1 text-base shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-navy dark:border-zinc-700 dark:bg-zinc-950"
               >
                 <option value="Office Manager">Office Manager</option>
                 <option value="Cashier">Cashier</option>
@@ -117,7 +117,7 @@ export default function CashHandoverPage() {
                 placeholder="e.g. REC-5849"
                 value={reference}
                 onChange={(e) => setReference(e.target.value)}
-                className="h-12 rounded-xl border-zinc-300 dark:border-zinc-700 focus-visible:ring-indigo-500"
+                className="h-12 rounded-xl border-zinc-300 dark:border-zinc-700 focus-visible:ring-navy"
               />
             </div>
 
@@ -129,7 +129,7 @@ export default function CashHandoverPage() {
                 placeholder="Additional details"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                className="h-12 rounded-xl border-zinc-300 dark:border-zinc-700 focus-visible:ring-indigo-500"
+                className="h-12 rounded-xl border-zinc-300 dark:border-zinc-700 focus-visible:ring-navy"
               />
             </div>
           </section>
@@ -138,7 +138,7 @@ export default function CashHandoverPage() {
             <Button 
               type="submit" 
               disabled={isSubmitting || !amount || Number(amount) <= 0}
-              className="w-full h-14 text-lg rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg gap-2 transition-all disabled:opacity-50 disabled:shadow-none"
+              className="w-full h-14 text-lg rounded-xl bg-navy hover:bg-navy-deep text-white shadow-lg gap-2 transition-all disabled:opacity-50 disabled:shadow-none"
             >
               <ArrowUpFromLine className="h-5 w-5" />
               Confirm Handover

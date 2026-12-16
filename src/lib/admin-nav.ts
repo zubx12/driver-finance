@@ -6,8 +6,8 @@ import { redirect } from 'next/navigation';
 
 export const ADMIN_TABS = {
   inbox: ['handovers', 'expenses', 'corrections'],
-  'month-end': ['checklist', 'payouts', 'drivers', 'partners'],
-  vouchers: ['outstanding', 'partners'],
+  'month-end': ['checklist', 'payouts', 'drivers'],
+  vouchers: ['outstanding'],
   reports: ['monthly', 'daily'],
 } as const;
 

@@ -15,7 +15,6 @@ export interface AdminCounts {
   expenses: number;
   corrections: number;
   vouchers_outstanding: number;
-  vouchers_owed_to_partners: number;
 }
 
 const FRESH_MS = 60_000;

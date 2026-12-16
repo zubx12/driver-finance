@@ -7,11 +7,11 @@ import { Calendar, Play, FileText, CheckCircle2, Eye, AlertCircle, PencilLine, S
 import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle, DrawerTrigger } from '@/components/ui/drawer';
 import { Input } from '@/components/ui/input';
 import { createClient } from '@/lib/supabase/client';
+import { formatAmount } from '@/lib/format';
 
-// All payout maths happens in the database (docs/payout-rules.md). This page
-// only displays results and calls the admin functions.
+// All payout maths happens in the database. This page only displays results and
+// calls the admin functions.
 
-interface Share { partnerName: string; pct: number; amount: number; }
 interface DriverPay {
   driverName: string; type: string; days: number; baseNet: number;
   commission: number; salary: number; bonus: number; total: number;
@@ -19,20 +19,19 @@ interface DriverPay {
 interface Calc {
   id: string; vehicleLabel: string; period: string;
   totalRevenue: number; totalExpenses: number; companyExpenses: number; chargedExpenses: number; adjustmentsTotal: number;
-  netRevenue: number; driverPayTotal: number; companyRetained: number;
+  netRevenue: number; driverPayTotal: number;
   lossIn: number; lossOut: number;
   status: 'draft' | 'finalized'; adminNotes: string; warnings: string[];
-  shares: Share[]; driverPay: DriverPay[];
+  driverPay: DriverPay[];
 }
 interface RunResult { vehicle: string; status: 'calculated' | 'skipped_finalized' | 'error'; error?: string; }
 
 interface CalcRow {
   id: string; period_start: string; status: 'draft' | 'finalized'; admin_notes: string | null;
   total_revenue: number; total_expenses: number; company_expenses: number | null; charged_expenses: number | null; adjustments_total: number | null; net_revenue: number;
-  driver_pay_total: number; company_retained: number; loss_brought_forward: number; loss_carried_forward: number;
+  driver_pay_total: number; loss_brought_forward: number; loss_carried_forward: number;
   warnings: { message?: string }[] | null;
   vehicles: { make: string; model: string; plate_number: string } | null;
-  salary_calculation_shares: { ownership_percentage: number; share_amount: number; partners: { name: string } | null }[];
   driver_pay_calculations: {
     compensation_type: string; days_applied: number | null; base_net: number | null;
     commission_amount: number; salary_amount: number; bonus_amount: number; driver_pay_amount: number;
@@ -41,7 +40,7 @@ interface CalcRow {
 }
 
 const riyadhMonth = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Riyadh' }).slice(0, 7);
-const fmt = (n: number) => n.toLocaleString('en-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmt = formatAmount;
 
 function toCalc(c: CalcRow): Calc {
   return {
@@ -55,17 +54,11 @@ function toCalc(c: CalcRow): Calc {
     adjustmentsTotal: Number(c.adjustments_total ?? 0),
     netRevenue: Number(c.net_revenue),
     driverPayTotal: Number(c.driver_pay_total),
-    companyRetained: Number(c.company_retained),
     lossIn: Number(c.loss_brought_forward),
     lossOut: Number(c.loss_carried_forward),
     status: c.status,
     adminNotes: c.admin_notes ?? '',
     warnings: (c.warnings ?? []).map((w) => w.message ?? 'Check this calculation'),
-    shares: (c.salary_calculation_shares ?? []).map((s) => ({
-      partnerName: s.partners?.name ?? 'Unknown partner',
-      pct: Number(s.ownership_percentage),
-      amount: Number(s.share_amount),
-    })),
     driverPay: (c.driver_pay_calculations ?? []).map((d) => ({
       driverName: d.drivers?.name ?? 'Unknown driver',
       type: d.compensation_type,
@@ -83,9 +76,8 @@ async function fetchCalcs(month: string): Promise<{ calcs?: Calc[]; error?: stri
   const { data, error } = await createClient()
     .from('salary_calculations')
     .select(`id, period_start, status, admin_notes, total_revenue, total_expenses, company_expenses, charged_expenses, adjustments_total, net_revenue,
-             driver_pay_total, company_retained, loss_brought_forward, loss_carried_forward, warnings,
+             driver_pay_total, loss_brought_forward, loss_carried_forward, warnings,
              vehicles(make, model, plate_number),
-             salary_calculation_shares(ownership_percentage, share_amount, partners(name)),
              driver_pay_calculations(compensation_type, days_applied, base_net, commission_amount, salary_amount,
                                      bonus_amount, driver_pay_amount, drivers(name))`)
     .eq('period_start', `${month}-01`)
@@ -177,7 +169,7 @@ export default function AdminSalaryPage() {
   };
 
   const handleFinalize = async (calc: Calc) => {
-    if (!confirm(`Finalize the ${calc.period} payout for ${calc.vehicleLabel}? It cannot be edited afterwards, and partner settlements will be created.`)) return;
+    if (!confirm(`Finalize the ${calc.period} payout for ${calc.vehicleLabel}? It cannot be edited afterwards.`)) return;
     setBusy(calc.id); setError(null); setNotice(null);
     try {
       const res = await fetch('/api/admin/finalize-salary', {
@@ -187,7 +179,7 @@ export default function AdminSalaryPage() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.message ?? 'Failed to finalize');
-      setNotice(`${calc.vehicleLabel}: payout finalized and partner settlements created.`);
+      setNotice(`${calc.vehicleLabel}: payout finalized.`);
       await loadCalcs();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to finalize');
@@ -212,7 +204,7 @@ export default function AdminSalaryPage() {
       <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Salary & Payout Runs</h1>
-          <p className="text-zinc-500 dark:text-zinc-400">Generate monthly drafts, add company expenses, then finalize partner payouts.</p>
+          <p className="text-zinc-500 dark:text-zinc-400">Generate monthly drafts, add company expenses, then finalize driver payouts.</p>
         </div>
         <Button variant="outline" onClick={() => window.open('/api/admin/export-salary', '_blank')} className="gap-2 self-start sm:self-auto">
           <Download className="h-4 w-4" />Export CSV
@@ -220,21 +212,21 @@ export default function AdminSalaryPage() {
       </header>
 
       {/* Generate trigger */}
-      <Card className="border-indigo-100 dark:border-indigo-900/30 bg-indigo-50/30 dark:bg-indigo-950/10 rounded-2xl">
+      <Card className="border-line dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 rounded-2xl">
         <CardContent className="p-6 md:p-8 flex flex-col md:flex-row items-center justify-between gap-6">
           <div className="flex-1 space-y-2">
-            <h2 className="text-xl font-bold text-indigo-950 dark:text-indigo-100 flex items-center gap-2">
-              <Calendar className="h-5 w-5 text-indigo-500" />{periodLabel} Payout Run
+            <h2 className="text-xl font-bold text-navy dark:text-white flex items-center gap-2">
+              <Calendar className="h-5 w-5 text-navy dark:text-gold" />{periodLabel} Payout Run
             </h2>
-            <p className="text-sm text-indigo-700/80 dark:text-indigo-300/80">
-              Calculates every vehicle for the whole month: driver pay first, then partner shares by ownership.
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Calculates every vehicle for the whole month: revenue minus expenses and driver pay equals company net.
               Finalized months are never changed. Drafts are also created automatically on the 1st for the previous month.
             </p>
             <Input type="month" value={month} max={riyadhMonth()} onChange={e => changeMonth(e.target.value)}
               className="h-9 w-48 bg-white dark:bg-zinc-950" aria-label="Payout month" />
           </div>
           <Button size="lg" onClick={handleGenerate} disabled={isGenerating}
-            className="w-full md:w-auto bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-semibold">
+            className="w-full md:w-auto bg-navy hover:bg-navy-deep text-white rounded-xl font-semibold">
             {isGenerating ? 'Running engine...' : <><Play className="h-4 w-4 mr-2 fill-current" />Generate Drafts</>}
           </Button>
         </CardContent>
@@ -274,7 +266,7 @@ export default function AdminSalaryPage() {
             {calcs.map((calc) => {
               const isEditing = !!editing[calc.id];
               const editState = editing[calc.id];
-              const partnerPool = calc.netRevenue - calc.driverPayTotal - calc.lossIn + calc.lossOut;
+              const companyNet = calc.netRevenue - calc.driverPayTotal - calc.lossIn + calc.lossOut;
 
               return (
                 <Card key={calc.id} className="border-zinc-200 dark:border-zinc-800 rounded-2xl overflow-hidden shadow-sm">
@@ -292,7 +284,7 @@ export default function AdminSalaryPage() {
                     <div className="grid grid-cols-3 divide-x divide-zinc-100 dark:divide-zinc-800 border-b border-zinc-100 dark:border-zinc-800">
                       <div className="p-4 text-center"><div className="text-[10px] uppercase font-bold text-zinc-400 mb-1">Revenue</div><div className="font-medium text-sm">SAR {fmt(calc.totalRevenue)}</div></div>
                       <div className="p-4 text-center"><div className="text-[10px] uppercase font-bold text-zinc-400 mb-1">Expenses</div><div className="font-medium text-sm text-rose-600 dark:text-rose-400">-SAR {fmt(calc.totalExpenses + calc.companyExpenses + calc.chargedExpenses)}</div></div>
-                      <div className="p-4 text-center bg-indigo-50/50 dark:bg-indigo-900/10"><div className="text-[10px] uppercase font-bold text-indigo-500 mb-1">Net</div><div className="font-bold text-sm text-indigo-700 dark:text-indigo-400">SAR {fmt(calc.netRevenue)}</div></div>
+                      <div className="p-4 text-center bg-slate-50 dark:bg-slate-900/40"><div className="text-[10px] uppercase font-bold text-navy dark:text-gold mb-1">Net</div><div className="font-bold text-sm text-navy dark:text-gold">SAR {fmt(calc.netRevenue)}</div></div>
                     </div>
 
                     {calc.warnings.length > 0 && (
@@ -316,13 +308,13 @@ export default function AdminSalaryPage() {
                         ) : (
                           <div className="space-y-3">
                             <div>
-                              <label className="text-xs font-semibold text-zinc-500 block mb-1">Company Expenses (SAR) — deducted before driver pay and partner shares</label>
+                              <label className="text-xs font-semibold text-zinc-500 block mb-1">Company Expenses (SAR) — deducted before driver pay</label>
                               <Input
                                 type="number" min="0" step="0.01"
                                 value={editState.companyExpenses}
                                 onChange={e => setEditing(prev => ({ ...prev, [calc.id]: { ...prev[calc.id], companyExpenses: e.target.value } }))}
                                 placeholder="0.00"
-                                className="h-9 text-sm font-mono"
+                                className="h-9 text-sm"
                               />
                             </div>
                             <div>
@@ -339,7 +331,7 @@ export default function AdminSalaryPage() {
                               <Button variant="outline" size="sm" className="h-8 text-xs rounded-lg" onClick={() => cancelEdit(calc.id)}>
                                 <X className="h-3 w-3 mr-1" />Cancel
                               </Button>
-                              <Button size="sm" className="h-8 text-xs rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white" onClick={() => saveEdit(calc)} disabled={busy === calc.id}>
+                              <Button size="sm" className="h-8 text-xs rounded-lg bg-navy hover:bg-navy-deep text-white" onClick={() => saveEdit(calc)} disabled={busy === calc.id}>
                                 <Save className="h-3 w-3 mr-1" />{busy === calc.id ? 'Saving...' : 'Save & Recalculate'}
                               </Button>
                             </div>
@@ -366,20 +358,14 @@ export default function AdminSalaryPage() {
                         </>
                       )}
 
-                      <h4 className="text-xs font-bold text-zinc-400 uppercase tracking-wider pt-1">Partner Split</h4>
-                      {calc.shares.length === 0 && <div className="text-sm text-zinc-400">No partners for this month.</div>}
-                      {calc.shares.map((s, i) => (
-                        <div key={i} className="flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <div className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{s.partnerName}</div>
-                            <div className="text-[10px] font-bold bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 rounded text-zinc-500">{s.pct}%</div>
-                          </div>
-                          <div className="font-bold text-sm">SAR {fmt(s.amount)}</div>
-                        </div>
-                      ))}
+                      <h4 className="text-xs font-bold text-zinc-400 uppercase tracking-wider pt-1">Company Net</h4>
+                      <div className="flex items-center justify-between">
+                        <div className="text-sm font-medium text-zinc-700 dark:text-zinc-300">Retained by company</div>
+                        <div className="font-bold text-sm">SAR {fmt(companyNet)}</div>
+                      </div>
                       {calc.lossOut > 0 && (
                         <div className="text-xs text-rose-600 dark:text-rose-400">
-                          Loss of SAR {fmt(calc.lossOut)} carried forward to next month (partners receive nothing this month).
+                          Loss of SAR {fmt(calc.lossOut)} carried forward to next month.
                         </div>
                       )}
                     </div>
@@ -411,12 +397,11 @@ export default function AdminSalaryPage() {
                                 ['Driver pay', -calc.driverPayTotal],
                                 ['Loss brought forward', -calc.lossIn],
                                 ['Loss carried forward', calc.lossOut],
-                                ['Partner pool', partnerPool],
-                                ['Company retained (days without partners)', -calc.companyRetained],
-                              ].filter(([label, v]) => v !== 0 || label === 'Net' || label === 'Partner pool').map(([label, v]) => (
+                                ['Company net', companyNet],
+                              ].filter(([label, v]) => v !== 0 || label === 'Net' || label === 'Company net').map(([label, v]) => (
                                 <div key={label as string} className="flex justify-between px-4 py-2">
                                   <dt className="text-zinc-500">{label}</dt>
-                                  <dd className="font-mono">SAR {fmt(v as number)}</dd>
+                                  <dd className="tabular-nums">SAR {fmt(v as number)}</dd>
                                 </div>
                               ))}
                             </dl>
@@ -429,12 +414,6 @@ export default function AdminSalaryPage() {
                                   {d.salary > 0 && <> · salary SAR {fmt(d.salary)}</>}
                                   {d.bonus > 0 && <> · bonus SAR {fmt(d.bonus)}</>}
                                 </div>
-                              </div>
-                            ))}
-                            {calc.shares.map((s, i) => (
-                              <div key={i} className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 flex justify-between items-center">
-                                <div><div className="font-bold">{s.partnerName}</div><div className="text-zinc-500">{s.pct}% of the SAR {fmt(Math.max(partnerPool, 0))} partner pool</div></div>
-                                <div className="font-bold text-emerald-600 dark:text-emerald-400">SAR {fmt(s.amount)}</div>
                               </div>
                             ))}
                           </div>

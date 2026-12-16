@@ -15,7 +15,7 @@ labels are wrong.
 | # | Problem | Where |
 |---|---|---|
 | B1 | Choosing **This Week** or **Last Month** still labels every card "Month to date", and the subtitle always says "Month-to-date". | `page.tsx` cards, header |
-| B2 | **"Net Profit" is not profit.** It is revenue minus vehicle expenses, before driver pay, office expenses and corrections. Shown as profit, it overstates what partners receive. | `page.tsx` (netRevenue) |
+| B2 | **"Net Profit" is not profit.** It is revenue minus vehicle expenses, before driver pay, office expenses and corrections. Shown as profit, it overstates net vehicle return. | `page.tsx` (netRevenue) |
 | B3 | The **Refresh** button on "New driver data synced" does nothing: it calls `router.refresh()`, but the page loads its data in the browser, which a refresh does not reload. | `AdminLiveBanner.tsx` |
 | B4 | When loading fails, the error is hidden and the page shows **0.00 SAR** as if it were real. | `page.tsx` catch |
 | B5 | Switching period shows the **old numbers** with no loading sign until the new ones arrive. | `page.tsx` |
@@ -25,8 +25,8 @@ labels are wrong.
 
 ### Missing (what an owner/office manager needs every day)
 - **Things waiting for the office**: handovers to confirm, expenses to review,
-  correction requests, payouts in draft, drivers not settled, partners not paid.
-  These live on 6 different screens; the dashboard shows none of them.
+  correction requests, payouts in draft, drivers not settled.
+  These live on separate queues; the dashboard should surface counts directly.
 - **Cash still with drivers** and **vouchers not yet collected**, the two
   numbers that decide the office's cash.
 - **Comparison** with the previous period (up/down).
@@ -73,7 +73,7 @@ then a check on the live page (desktop, phone, dark mode), then commit.
 | **D3 Headline numbers** | Revenue (cash / vouchers split), **estimated balance to share after driver pay** (the reporting estimate already computes this), cash still with drivers (open settlements), vouchers outstanding; each with ▲▼ against the previous equal period. | 1 day |
 | **D4 Fleet table** | One row per vehicle: driver now, revenue, expenses, net, days worked, last ride, last month's payout status; sort by any column; click to open the monthly report; cars with no ride for 3+ days flagged. | ½-1 day |
 | **D5 Chart and activity** | Daily bars (revenue, expenses) with a net line for the chosen period; clear tooltip; colours that work in dark mode. Activity: rides, expenses and handovers with type, vehicle and "for date"; "View all" to Daily Reports. | ½ day |
-| **D6 Layout and navigation** | Menu in groups (**Today**: Overview, Daily Reports, Cash Handovers, Expense Review, Corrections, Outstanding · **Month end**: Salary Runs, Driver Settlements, Partner Settlements, Month-End Close, Monthly Reports · **Setup**: Drivers, Partners, Vehicles · **Records**: Audit Log), with count badges on items that need action; top bar with Riyadh date and signed-in user; skeleton loading; one money format ("SAR 1,234.00") app-wide; helpful empty states; keyboard and screen-reader basics. | 1 day |
+| **D6 Layout and navigation** | Menu in groups (**Overview / Inbox**, **Manage**: Drivers, Vehicles · **Finance**: Month End, Vouchers · **Reports**: Reports · **System**: Audit Log), with count badges on items that need action; top bar with Riyadh date and signed-in user; skeleton loading; one money format ("SAR 1,234.00") app-wide; helpful empty states; keyboard and screen-reader basics. | 1 day |
 
 Order: D1 first (correctness), then D2 + D3 (they share the database call),
 then D4, D5, D6. About 4-5 working days in total, delivered step by step.

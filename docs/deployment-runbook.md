@@ -72,7 +72,6 @@ Background: the audit and plan live in the session notes; payout rules are in
       "calculated" or a clear error. Open one Full Breakdown: lines add up.
 - [ ] Driver: log in on a phone, log a ride and an expense with a photo,
       see them sync (green), mark a voucher collected.
-- [ ] Partner: log in, see own vehicle only, outstanding vouchers load.
 - [ ] Security: as a driver, run in the browser console
       `await supabase.auth.updateUser({ data: { role: 'admin' } })`, refresh,
       and open `/admin` — you must be redirected away.

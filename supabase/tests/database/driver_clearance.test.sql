@@ -9,9 +9,6 @@ INSERT INTO auth.users (id, email) VALUES
   ('00000000-0000-0000-0000-0000000000d1', 'd1@test.local');
 INSERT INTO public.vehicles (id, make, model, year, plate_number) VALUES
   ('e7700000-0000-0000-0000-000000000001', 'Car', 'Clear', 2024, 'CLEAR-1');
-INSERT INTO public.partners (id, name) VALUES ('e7710000-0000-0000-0000-000000000001', 'Clear Partner');
-INSERT INTO public.vehicle_partners (vehicle_id, partner_id, percentage, effective_from) VALUES
-  ('e7700000-0000-0000-0000-000000000001', 'e7710000-0000-0000-0000-000000000001', 100, '2026-01-01');
 INSERT INTO public.drivers (id, name, linked_auth_id) VALUES
   ('e7720000-0000-0000-0000-000000000001', 'Departing Driver', '00000000-0000-0000-0000-0000000000d1');
 UPDATE public.driver_employment_periods SET joined_on = '2026-07-01' WHERE driver_id = 'e7720000-0000-0000-0000-000000000001';

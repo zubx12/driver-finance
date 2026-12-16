@@ -95,7 +95,7 @@ async function refreshPayers() {
 
 /**
  * Refresh payment statuses for synced voucher rides.
- * When admin or partner marks a voucher as "Collected" in Supabase,
+ * When the admin marks a voucher as "Collected" in Supabase,
  * this updates the local Dexie record so the driver sees the change.
  * Runs on every app open — lightweight query (voucher rides only).
  */

@@ -1,8 +1,9 @@
 # Money Flow Plan: who earns what, and where the money is
 
-Status: **Decisions recorded, ready to build** (2026-10-04). Builds on
-[payout-rules.md](payout-rules.md) (what each person earns, already built and
-tested).
+> **Note (2026-12-16):** Partner ownership splits, partner settlements, and vouchers handed to partners were **removed** in migrations `20261216000001`–`20261216000003` (see [`partner-removal-plan.md`](partner-removal-plan.md) and [`system-design.md`](system-design.md)). Driver pay, cash handovers, voucher collection by drivers/office, and vehicle monthly reports remain active.
+
+Status: **Historical specification (partially superseded by Admin + Driver simplification)**. Builds on
+[payout-rules.md](payout-rules.md).
 
 ## 1. The owner's rules
 

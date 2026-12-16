@@ -12,6 +12,7 @@ import { createClient } from '@/lib/supabase/client';
 import { useDriver } from '@/contexts/DriverContext';
 import { Button } from '@/components/ui/button';
 import { Flag, X, CheckCircle2, Loader2 } from 'lucide-react';
+import { formatSar } from '@/lib/format';
 
 interface Props {
   recordType: 'ride' | 'expense';
@@ -72,7 +73,7 @@ export function CorrectionRequestModal({
         <div className="bg-zinc-50 dark:bg-zinc-800 rounded-xl p-3 text-sm space-y-1">
           <div className="flex justify-between">
             <span className="text-zinc-500 capitalize">{recordType}</span>
-            <span className="font-semibold">{recordAmount.toFixed(2)} SAR</span>
+            <span className="font-semibold">{formatSar(recordAmount)}</span>
           </div>
           <div className="text-xs text-zinc-400">{recordDate}</div>
         </div>
@@ -86,7 +87,7 @@ export function CorrectionRequestModal({
                 onChange={e => setReason(e.target.value)}
                 placeholder="Describe the issue clearly (e.g., wrong amount, wrong date)…"
                 rows={4}
-                className="w-full text-sm border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-3 bg-white dark:bg-zinc-800 resize-none focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full text-sm border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-3 bg-white dark:bg-zinc-800 resize-none focus:outline-none focus:ring-2 focus:ring-navy"
               />
             </div>
             <Button

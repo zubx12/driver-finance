@@ -12,10 +12,6 @@ INSERT INTO auth.users (id, email) VALUES
   ('00000000-0000-0000-0000-0000000000d2', 'd2@test.local');
 INSERT INTO public.vehicles (id, make, model, year, plate_number) VALUES
   ('d7000000-0000-0000-0000-000000000001', 'Car', 'S', 2024, 'SET-1');
-INSERT INTO public.partners (id, name) VALUES
-  ('d7100000-0000-0000-0000-000000000001', 'Settlement partner');
-INSERT INTO public.vehicle_partners (vehicle_id, partner_id, percentage, effective_from) VALUES
-  ('d7000000-0000-0000-0000-000000000001', 'd7100000-0000-0000-0000-000000000001', 100, '2026-01-01');
 INSERT INTO public.drivers (id, name, linked_auth_id, vehicle_id) VALUES
   ('d7200000-0000-0000-0000-000000000001', 'Settle Ali', '00000000-0000-0000-0000-0000000000d1', 'd7000000-0000-0000-0000-000000000001'),
   ('d7200000-0000-0000-0000-000000000002', 'Settle Omar', '00000000-0000-0000-0000-0000000000d2', NULL);
@@ -136,7 +132,7 @@ SELECT is((SELECT carried_forward FROM public.driver_settlements
   'case 2: −600 is carried to October');
 SELECT is((public.get_driver_settlement('d7200000-0000-0000-0000-000000000001', '2026-10-01') ->> 'opening_balance')::numeric, -600::numeric,
   'October opens with the carried −600');
-SELECT ok((public.get_driver_settlement('d7200000-0000-0000-0000-000000000001', '2026-10-01') -> 'blockers') ? 'The month has not ended yet',
+SELECT ok((public.get_driver_settlement('d7200000-0000-0000-0000-000000000001', date_trunc('month', public.app_today())::date) -> 'blockers') ? 'The month has not ended yet',
   'the current month cannot be settled yet');
 SELECT is(jsonb_array_length(public.get_driver_settlements('2026-09-01')), 1,
   'the month overview lists only drivers with something to settle');

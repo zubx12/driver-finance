@@ -22,23 +22,13 @@ export function VehicleMonthReportView({ r, onReceipt }: { r: VehicleMonthReport
         </p>
       </header>
 
-      <div className="grid gap-6 md:grid-cols-2 print:grid-cols-2">
-        <ReportSection title="1. Owners">
-          <ReportTable rows={r.owners} empty="No owner in this month."
-            columns={[
-              { label: 'Partner', cell: o => o.partner },
-              { label: '%', num: true, cell: o => `${o.percentage}%` },
-              { label: 'Dates', cell: o => `${o.from} ${until(o.to)}` },
-            ]} />
-        </ReportSection>
-        <ReportSection title="Drivers">
-          <ReportTable rows={r.drivers} empty="No driver assignment recorded in this month."
-            columns={[
-              { label: 'Driver', cell: d => d.driver },
-              { label: 'Dates', cell: d => `${d.from} ${until(d.to)}` },
-            ]} />
-        </ReportSection>
-      </div>
+      <ReportSection title="1. Drivers">
+        <ReportTable rows={r.drivers} empty="No driver assignment recorded in this month."
+          columns={[
+            { label: 'Driver', cell: d => d.driver },
+            { label: 'Dates', cell: d => `${d.from} ${until(d.to)}` },
+          ]} />
+      </ReportSection>
 
       <ReportSection title="2. Revenue by day">
         <ReportTable rows={r.revenue_by_day} empty="No rides in this month."
@@ -64,7 +54,6 @@ export function VehicleMonthReportView({ r, onReceipt }: { r: VehicleMonthReport
             { label: 'Amount', num: true, cell: v => money(v.amount) },
             { label: 'Status', cell: v => v.status },
             { label: 'Collected by', cell: v => v.collected_by ? `${v.collected_by} (${v.collected_by_role})${v.collected_at ? `, ${v.collected_at.slice(0, 10)}` : ''}` : '' },
-            { label: 'Handed to', cell: v => v.handed_to.map(h => `${h.partner} ${h.percentage}% = ${money(h.amount)}`).join('; ') },
           ]} />
       </ReportSection>
 
@@ -77,7 +66,7 @@ export function VehicleMonthReportView({ r, onReceipt }: { r: VehicleMonthReport
             { label: 'Driver', cell: e => e.driver ?? '' },
             { label: 'Amount', num: true, cell: e => money(e.amount) },
             ...(onReceipt ? [{ label: 'Receipt', cell: (e: VehicleMonthReport['expenses'][number]) => e.receipt
-              ? <button className="text-indigo-600 underline print:hidden" onClick={() => onReceipt(e.receipt!)}>Open</button> : '' }] : []),
+              ? <button className="text-navy dark:text-gold underline print:hidden" onClick={() => onReceipt(e.receipt!)}>Open</button> : '' }] : []),
           ]}
           footer={['Total', '', '', '', money(r.expenses.reduce((t, e) => t + Number(e.amount), 0)), ...(onReceipt ? [''] : [])]} />
       </ReportSection>
@@ -105,7 +94,7 @@ export function VehicleMonthReportView({ r, onReceipt }: { r: VehicleMonthReport
               ]} />
           </ReportSection>
 
-          <ReportSection title="7. Balance to share">
+          <ReportSection title="7. Company net">
             <ReportLines lines={[
               { label: 'Revenue', value: p.total_revenue },
               { label: 'Vehicle expenses', value: -p.total_expenses },
@@ -114,27 +103,14 @@ export function VehicleMonthReportView({ r, onReceipt }: { r: VehicleMonthReport
               { label: 'Adjustments', value: p.adjustments_total },
               { label: 'Driver pay', value: -p.driver_pay_total },
               ...(p.loss_brought_forward ? [{ label: 'Loss brought forward', value: -p.loss_brought_forward }] : []),
-              { label: 'Balance to share', value: p.net_revenue, bold: true },
+              { label: 'Company net', value: p.company_net, bold: true },
               ...(p.loss_carried_forward ? [{ label: 'Loss carried to next month', value: p.loss_carried_forward }] : []),
-              ...(p.company_retained ? [{ label: 'Kept by the company', value: p.company_retained, hint: 'no owner for part of the month' }] : []),
             ]} />
             {p.admin_notes && <p className="text-xs text-zinc-500 print:text-zinc-700">Note: {p.admin_notes}</p>}
-            <ReportTable rows={r.shares} empty="No partner shares."
-              columns={[
-                { label: 'Partner', cell: s => s.partner },
-                { label: '%', num: true, cell: s => `${s.percentage}%` },
-                { label: 'Share', num: true, cell: s => money(s.share) },
-                { label: 'Paid in cash', num: true, cell: s => s.settlement_status === 'paid' ? money(s.cash_amount) : '' },
-                { label: 'In vouchers', num: true, cell: s => s.settlement_status === 'paid' ? money(s.voucher_amount) : '' },
-                { label: 'Status', cell: s => s.settlement_status === 'paid'
-                  ? `Paid ${s.paid_at?.slice(0, 10) ?? ''}${s.payment_reference ? `, ref ${s.payment_reference}` : ''}${s.vouchers_kept_by_office ? ' (vouchers kept by office)' : ''}`
-                  : s.settlement_status === 'pending' ? 'To pay' : 'Not finalized' },
-              ]}
-              footer={['Total', '', money(r.shares.reduce((t, s) => t + Number(s.share), 0)), '', '', '']} />
           </ReportSection>
         </>
       ) : (
-        <ReportSection title="6-7. Driver pay and partner shares">
+        <ReportSection title="6-7. Driver pay and company net">
           <p className="text-sm text-zinc-500">The payout for this month has not been calculated yet (Salary Runs).</p>
         </ReportSection>
       )}

@@ -1,43 +1,81 @@
 import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { getAppRole } from '@/lib/auth/roles';
 
-export async function GET() {
-  // 1. Verify admin role
+interface RideQueryRow {
+  id: string;
+  ride_date: string;
+  amount: number;
+  reference: string | null;
+  payment_status: string;
+  payer_id: string | null;
+  driver_id: string;
+  vehicle_id: string;
+  drivers: { name: string } | null;
+  vehicles: { plate_number: string; make: string; model: string } | null;
+  payers: { name: string } | null;
+}
+
+export async function GET(request: NextRequest) {
   const cookieStore = await cookies();
   const supabaseAuth = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    { cookies: { getAll: () => cookieStore.getAll(), setAll: (s) => s.forEach(({ name, value, options }) => cookieStore.set(name, value, options)) } }
+    {
+      cookies: {
+        getAll: () => cookieStore.getAll(),
+        setAll: (s) =>
+          s.forEach(({ name, value, options }) => cookieStore.set(name, value, options)),
+      },
+    }
   );
   const { data: { user } } = await supabaseAuth.auth.getUser();
   if (!user || getAppRole(user) !== 'admin') {
     return NextResponse.json({ message: 'Unauthorized' }, { status: 403 });
   }
 
-  // 2. Use service role for data queries
   const admin = createServiceClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY!
   );
 
-  // 3. Fetch all outstanding rides with payer, driver, vehicle info
-  const { data: rides, error } = await admin
+  const sp = request.nextUrl.searchParams;
+  const statusParam = sp.get('status') || 'outstanding';
+  const from = sp.get('from');
+  const to = sp.get('to');
+
+  let query = admin
     .from('rides')
-    .select('id, ride_date, amount, reference, payer_id, driver_id, vehicle_id, drivers(name), vehicles(plate_number, make, model), payers(name)')
-    .eq('payment_status', 'Outstanding')
+    .select(
+      'id, ride_date, amount, reference, payment_status, payer_id, driver_id, vehicle_id, drivers(name), vehicles(plate_number, make, model), payers(name)'
+    )
+    .eq('payment_method', 'Voucher')
     .order('ride_date', { ascending: true });
 
+  if (statusParam === 'outstanding') {
+    query = query.eq('payment_status', 'Outstanding');
+  } else if (statusParam === 'collected') {
+    query = query.eq('payment_status', 'Collected');
+  }
+
+  if (from && /^\d{4}-\d{2}-\d{2}$/.test(from)) {
+    query = query.gte('ride_date', from);
+  }
+  if (to && /^\d{4}-\d{2}-\d{2}$/.test(to)) {
+    query = query.lte('ride_date', to);
+  }
+
+  const { data: rides, error } = await query;
   if (error) return NextResponse.json({ message: error.message }, { status: 500 });
 
-  // 4. Transform and group data
-  const items = (rides || []).map((r: any) => ({
+  const items = ((rides ?? []) as unknown as RideQueryRow[]).map((r) => ({
     id: r.id,
     ride_date: r.ride_date,
-    amount: r.amount,
+    amount: Number(r.amount),
     reference: r.reference,
+    payment_status: r.payment_status,
     payer_id: r.payer_id,
     payer_name: r.payers?.name ?? 'Unknown Payer',
     driver_id: r.driver_id,
@@ -48,8 +86,10 @@ export async function GET() {
     vehicle_model: r.vehicles?.model ?? '',
   }));
 
-  // Group by payer
-  const byPayer: Record<string, { payer_id: string; payer_name: string; total: number; count: number; rides: typeof items }> = {};
+  const byPayer: Record<
+    string,
+    { payer_id: string; payer_name: string; total: number; count: number; rides: typeof items }
+  > = {};
   for (const item of items) {
     const key = item.payer_id || 'no-payer';
     if (!byPayer[key]) {
@@ -60,8 +100,10 @@ export async function GET() {
     byPayer[key].rides.push(item);
   }
 
-  // Group by vehicle
-  const byVehicle: Record<string, { vehicle_id: string; vehicle_plate: string; vehicle_name: string; total: number; count: number; driver_name: string }> = {};
+  const byVehicle: Record<
+    string,
+    { vehicle_id: string; vehicle_plate: string; vehicle_name: string; total: number; count: number; driver_name: string }
+  > = {};
   for (const item of items) {
     const key = item.vehicle_id;
     if (!byVehicle[key]) {
@@ -69,7 +111,8 @@ export async function GET() {
         vehicle_id: key,
         vehicle_plate: item.vehicle_plate,
         vehicle_name: `${item.vehicle_make} ${item.vehicle_model}`,
-        total: 0, count: 0,
+        total: 0,
+        count: 0,
         driver_name: item.driver_name,
       };
     }

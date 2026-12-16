@@ -5,6 +5,7 @@ import { useDriver } from '@/contexts/DriverContext';
 import { Card, CardContent } from '@/components/ui/card';
 import { ArrowLeft, Lock, ShieldAlert, TrendingUp } from 'lucide-react';
 import { useMyExpenses, useMyRides } from '@/lib/db/use-my-entries';
+import { formatAmount } from '@/lib/format';
 
 export default function RevenueSharePage() {
   const router = useRouter();
@@ -17,7 +18,7 @@ export default function RevenueSharePage() {
   const totalExpenses = allExpenses.reduce((sum, e) => sum + e.amount, 0);
   const netRevenue = totalRevenue - totalExpenses;
 
-  const fmt = (n: number) => n.toLocaleString('en-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmt = formatAmount;
 
   const isCommission = payType === 'commission';
   const rate = commissionRate ?? 0;
@@ -87,7 +88,7 @@ export default function RevenueSharePage() {
         <section className="space-y-3">
           <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-wider px-2">Breakdown</h3>
           <Card className="border-zinc-200 dark:border-zinc-800 shadow-sm bg-white dark:bg-zinc-900">
-            <CardContent className="p-5 font-mono text-sm space-y-3">
+            <CardContent className="p-5 text-sm space-y-3">
               <div className="flex justify-between text-zinc-500">
                 <span>Total Revenue</span>
                 <span>SAR {fmt(totalRevenue)}</span>
@@ -107,14 +108,14 @@ export default function RevenueSharePage() {
                     <span>× Commission Rate</span>
                     <span>{rate}%</span>
                   </div>
-                  <div className="flex justify-between font-bold text-lg pt-1 text-indigo-600 dark:text-indigo-400">
+                  <div className="flex justify-between font-bold text-lg pt-1 text-navy dark:text-gold">
                     <span>Estimated Share</span>
                     <span>SAR {fmt(estimatedShare)}</span>
                   </div>
                 </>
               ) : (
                 <>
-                  <div className="flex justify-between text-indigo-600 dark:text-indigo-400 pt-1">
+                  <div className="flex justify-between text-navy dark:text-gold pt-1">
                     <span>Fixed Salary</span>
                     <span>SAR {fmt(salary)}</span>
                   </div>
@@ -124,7 +125,7 @@ export default function RevenueSharePage() {
                         <span>+ Bonus ({bonus}% of net)</span>
                         <span>SAR {fmt(netRevenue > 0 ? netRevenue * (bonus / 100) : 0)}</span>
                       </div>
-                      <div className="flex justify-between font-bold text-lg pt-1 text-indigo-600 dark:text-indigo-400">
+                      <div className="flex justify-between font-bold text-lg pt-1 text-navy dark:text-gold">
                         <span>Total Pay</span>
                         <span>SAR {fmt(estimatedShare)}</span>
                       </div>

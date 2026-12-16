@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
 
+import { formatSignedAmount } from '@/lib/format';
+
 // Plain, print-friendly building blocks for the monthly reports (Phase 7F).
 
 export const money = (n: number | null | undefined) =>
-  n == null ? '–' : Number(n).toLocaleString('en-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  n == null ? '–' : formatSignedAmount(n);
 
 export function ReportSection({ title, children, note }: { title: string; children: ReactNode; note?: string }) {
   return (
@@ -43,7 +45,7 @@ export function ReportTable<T>({ rows, columns, empty, footer }: {
           {rows.map((r, i) => (
             <tr key={i} className="border-b border-zinc-100 dark:border-zinc-800 print:border-zinc-300 break-inside-avoid">
               {columns.map(c => (
-                <td key={c.label} className={`py-1 px-1.5 align-top ${c.num ? 'text-right font-mono tabular-nums whitespace-nowrap' : ''}`}>{c.cell(r)}</td>
+                <td key={c.label} className={`py-1 px-1.5 align-top ${c.num ? 'text-right tabular-nums whitespace-nowrap' : ''}`}>{c.cell(r)}</td>
               ))}
             </tr>
           ))}
@@ -52,7 +54,7 @@ export function ReportTable<T>({ rows, columns, empty, footer }: {
           <tfoot>
             <tr className="border-t-2 border-zinc-300 dark:border-zinc-700 print:border-black font-bold">
               {footer.map((f, i) => (
-                <td key={i} className={`py-1 px-1.5 ${columns[i]?.num ? 'text-right font-mono tabular-nums whitespace-nowrap' : ''}`}>{f}</td>
+                <td key={i} className={`py-1 px-1.5 ${columns[i]?.num ? 'text-right tabular-nums whitespace-nowrap' : ''}`}>{f}</td>
               ))}
             </tr>
           </tfoot>
@@ -70,7 +72,7 @@ export function ReportLines({ lines }: { lines: { label: string; value: number |
         {lines.map(l => (
           <tr key={l.label} className={l.bold ? 'font-bold border-t border-zinc-300 dark:border-zinc-700 print:border-black' : ''}>
             <td className="py-0.5 pr-4">{l.label}{l.hint && <span className="text-xs text-zinc-500 print:text-zinc-700"> ({l.hint})</span>}</td>
-            <td className="py-0.5 text-right font-mono tabular-nums">{money(l.value)}</td>
+            <td className="py-0.5 text-right tabular-nums">{money(l.value)}</td>
           </tr>
         ))}
       </tbody>

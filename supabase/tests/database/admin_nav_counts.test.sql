@@ -2,7 +2,7 @@
 -- Run with: supabase test db
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT plan(6);
+SELECT plan(5);
 
 -- Start from a known state inside this transaction (rolled back).
 UPDATE public.cash_handovers SET status = 'confirmed', reviewed_at = coalesce(reviewed_at, now()) WHERE status = 'submitted';
@@ -40,7 +40,6 @@ WHERE driver_id = 'a8820000-0000-0000-0000-000000000001' AND payment_method = 'V
 SELECT is((public.get_admin_nav_counts() ->> 'vouchers_outstanding')::int,
   (SELECT count(*)::int FROM public.rides WHERE payment_method = 'Voucher' AND payment_status = 'Outstanding'),
   'outstanding vouchers are counted');
-SELECT ok((public.get_admin_nav_counts() ? 'vouchers_owed_to_partners'), 'voucher parts owed to partners are counted');
 
 RESET ROLE;
 SELECT * FROM finish();

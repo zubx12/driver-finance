@@ -1,150 +1,351 @@
 /**
  * use-realtime-admin.ts
  *
- * Subscribes to Supabase Realtime changes on daily_summary and rides tables.
- * Designed for the Admin dashboard to receive live KPI updates without refresh.
- *
- * Strategy (safe at scale):
- *  - Instead of re-aggregating 100+ drivers on every event (expensive),
- *    we show a "New data available" notification banner so the admin can
- *    choose when to refresh their current view.
- *  - The "Recent Activity" feed IS updated live (row-level, cheap).
+ * Subscribes to Supabase Realtime changes for the Admin portal:
+ *  - Tracks new driver logs across rides, expenses, cash handovers, and correction requests
+ *    so they appear in the header Notification Bell without cluttering Overview.
+ *  - Flags `hasNewData` when `daily_summary` changes so the admin can refresh KPI totals on demand.
  */
 
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { formatSar } from '@/lib/format';
 
-export interface RecentActivity {
+export type NotificationKind = 'ride' | 'expense' | 'handover' | 'correction';
+
+export interface AdminNotification {
   id: string;
+  kind: NotificationKind;
   driverName: string;
-  amount: number;
+  amount: number | null;
   createdAt: string;
-  type: 'ride' | 'expense';
-  /** Ride details, so the feed says what was logged, not only an amount. */
-  vehicle?: string | null;
-  paymentMethod?: string | null;
-  entryDate?: string | null;
+  summary: string;
+  href: string;
 }
 
-/** Columns for the latest-rides feed (dashboard and live updates). */
-export const RECENT_RIDE_SELECT = 'id, amount, ride_date, payment_method, created_at, drivers(name), vehicles(plate_number)';
+const SEEN_STORAGE_KEY = 'admin_notifications_seen_at';
+const MAX_ITEMS = 20;
 
-interface RecentRideRow {
+export const RECENT_RIDE_SELECT =
+  'id, amount, ride_date, payment_method, created_at, drivers(name), vehicles(plate_number)';
+const RECENT_EXPENSE_SELECT =
+  'id, amount, category, expense_date, payment_method, created_at, drivers(name), vehicles(plate_number)';
+const RECENT_HANDOVER_SELECT =
+  'id, amount, handover_date, method, status, created_at, drivers(name)';
+const RECENT_CORRECTION_SELECT =
+  'id, record_type, reason, status, created_at, drivers(name)';
+
+interface JoinedName { name: string }
+interface JoinedPlate { plate_number: string }
+
+interface RideRow {
   id: string;
   amount: number;
   ride_date: string;
   payment_method: string;
   created_at: string;
-  drivers: { name: string } | { name: string }[] | null;
-  vehicles: { plate_number: string } | { plate_number: string }[] | null;
+  drivers: JoinedName | JoinedName[] | null;
+  vehicles: JoinedPlate | JoinedPlate[] | null;
+}
+
+interface ExpenseRow {
+  id: string;
+  amount: number;
+  category: string;
+  expense_date: string;
+  payment_method: string;
+  created_at: string;
+  drivers: JoinedName | JoinedName[] | null;
+  vehicles: JoinedPlate | JoinedPlate[] | null;
+}
+
+interface HandoverRow {
+  id: string;
+  amount: number;
+  handover_date: string;
+  method: string;
+  status: string;
+  created_at: string;
+  drivers: JoinedName | JoinedName[] | null;
+}
+
+interface CorrectionRow {
+  id: string;
+  record_type: string;
+  reason: string;
+  status: string;
+  created_at: string;
+  drivers: JoinedName | JoinedName[] | null;
 }
 
 const one = <T,>(x: T | T[] | null): T | null => (Array.isArray(x) ? x[0] ?? null : x);
 
-export function mapRecentRide(r: unknown): RecentActivity {
-  const row = r as RecentRideRow;
+const fmtMoney = formatSar;
+
+const shortDate = (d: string) =>
+  new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+export function mapRideNotification(r: unknown): AdminNotification {
+  const row = r as RideRow;
+  const parts = [
+    fmtMoney(Number(row.amount)),
+    row.payment_method === 'Voucher' ? 'voucher' : row.payment_method.toLowerCase(),
+    one(row.vehicles)?.plate_number,
+    row.ride_date ? `ride on ${shortDate(row.ride_date)}` : null,
+  ].filter(Boolean);
+
   return {
-    id: row.id,
+    id: `ride:${row.id}`,
+    kind: 'ride',
     driverName: one(row.drivers)?.name ?? 'Unknown Driver',
     amount: Number(row.amount),
     createdAt: row.created_at,
-    type: 'ride',
-    vehicle: one(row.vehicles)?.plate_number ?? null,
-    paymentMethod: row.payment_method,
-    entryDate: row.ride_date,
+    summary: parts.join(' · '),
+    href: '/admin/reports?tab=daily',
   };
 }
 
-export interface AdminRealtimeState {
-  hasNewData: boolean;         // Banner: "New data — click to refresh"
-  recentActivity: RecentActivity[];
-  pendingCorrectionCount: number;
-  isConnected: boolean;
+export function mapExpenseNotification(r: unknown): AdminNotification {
+  const row = r as ExpenseRow;
+  const parts = [
+    `${row.category} · ${fmtMoney(Number(row.amount))}`,
+    one(row.vehicles)?.plate_number ?? 'Company/Driver',
+    row.expense_date ? `on ${shortDate(row.expense_date)}` : null,
+  ].filter(Boolean);
+
+  return {
+    id: `expense:${row.id}`,
+    kind: 'expense',
+    driverName: one(row.drivers)?.name ?? 'Unknown Driver',
+    amount: Number(row.amount),
+    createdAt: row.created_at,
+    summary: parts.join(' · '),
+    href: '/admin/inbox?tab=expenses',
+  };
 }
 
-export function useRealtimeAdmin(): AdminRealtimeState & { dismiss: () => void } {
+export function mapHandoverNotification(r: unknown): AdminNotification {
+  const row = r as HandoverRow;
+  const methodLabel = row.method === 'bank_transfer' ? 'bank transfer' : 'cash handover';
+  const parts = [
+    `${fmtMoney(Number(row.amount))} · ${methodLabel}`,
+    row.handover_date ? `on ${shortDate(row.handover_date)}` : null,
+  ].filter(Boolean);
+
+  return {
+    id: `handover:${row.id}`,
+    kind: 'handover',
+    driverName: one(row.drivers)?.name ?? 'Unknown Driver',
+    amount: Number(row.amount),
+    createdAt: row.created_at,
+    summary: parts.join(' · '),
+    href: '/admin/inbox?tab=handovers',
+  };
+}
+
+export function mapCorrectionNotification(r: unknown): AdminNotification {
+  const row = r as CorrectionRow;
+  return {
+    id: `correction:${row.id}`,
+    kind: 'correction',
+    driverName: one(row.drivers)?.name ?? 'Unknown Driver',
+    amount: null,
+    createdAt: row.created_at,
+    summary: `${row.record_type} correction: ${row.reason}`,
+    href: '/admin/inbox?tab=corrections',
+  };
+}
+
+export type AlertSeverity = 'warning' | 'danger';
+
+export interface ComplianceAlert {
+  id: string;
+  code: 'NO_RIDES_3D' | 'NO_RIDES_5D' | 'MISSING_RECEIPT' | 'PENDING_EXPENSE_REVIEW' | 'MISSING_PAY_TERMS' | string;
+  severity: AlertSeverity;
+  driverId: string;
+  driverName: string;
+  driverCode: string;
+  vehiclePlate: string | null;
+  daysMissing: number | null;
+  lastRideDate: string | null;
+  title: string;
+  detail: string;
+  href: string;
+  createdAt: string;
+}
+
+export interface AdminRealtimeState {
+  hasNewData: boolean;
+  notifications: AdminNotification[];
+  complianceAlerts: ComplianceAlert[];
+  dangerAlertCount: number;
+  warningAlertCount: number;
+  unreadCount: number;
+  lastSeenAt: string;
+  pendingCorrectionCount: number;
+  isConnected: boolean;
+  dismiss: () => void;
+  markAllRead: () => void;
+}
+
+function readInitialSeenAt(): string {
+  if (typeof window === 'undefined') return new Date().toISOString();
+  const stored = window.localStorage.getItem(SEEN_STORAGE_KEY);
+  if (stored) return stored;
+  // First visit: treat items older than 24h as already seen so legacy rows don't flood the badge.
+  const fallback = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  window.localStorage.setItem(SEEN_STORAGE_KEY, fallback);
+  return fallback;
+}
+
+interface ComplianceAlertRow {
+  id: string;
+  code: string;
+  severity: AlertSeverity;
+  driver_id: string;
+  driver_name: string;
+  driver_code: string;
+  vehicle_plate: string | null;
+  days_missing: number | null;
+  last_ride_date: string | null;
+  title: string;
+  detail: string;
+  href: string;
+  created_at: string;
+}
+
+function mapComplianceAlert(r: ComplianceAlertRow): ComplianceAlert {
+  return {
+    id: r.id,
+    code: r.code,
+    severity: r.severity === 'danger' ? 'danger' : 'warning',
+    driverId: r.driver_id,
+    driverName: r.driver_name,
+    driverCode: r.driver_code,
+    vehiclePlate: r.vehicle_plate,
+    daysMissing: r.days_missing,
+    lastRideDate: r.last_ride_date,
+    title: r.title,
+    detail: r.detail,
+    href: r.href,
+    createdAt: r.created_at,
+  };
+}
+
+export function useRealtimeAdmin(): AdminRealtimeState {
   const [hasNewData, setHasNewData] = useState(false);
-  const [recentActivity, setRecentActivity] = useState<RecentActivity[]>([]);
+  const [notifications, setNotifications] = useState<AdminNotification[]>([]);
+  const [complianceAlerts, setComplianceAlerts] = useState<ComplianceAlert[]>([]);
+  const [lastSeenAt, setLastSeenAt] = useState<string>('');
   const [pendingCorrectionCount, setPendingCorrectionCount] = useState(0);
   const [isConnected, setIsConnected] = useState(false);
 
   const dismiss = useCallback(() => setHasNewData(false), []);
 
-  // Fetch recent activity and correction count on mount
+  const markAllRead = useCallback(() => {
+    const now = new Date().toISOString();
+    setLastSeenAt(now);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(SEEN_STORAGE_KEY, now);
+    }
+  }, []);
+
+  const prepend = useCallback((item: AdminNotification) => {
+    setNotifications((prev) =>
+      [item, ...prev.filter((x) => x.id !== item.id)]
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        .slice(0, MAX_ITEMS)
+    );
+  }, []);
+
   useEffect(() => {
     const supabase = createClient();
 
+    async function refreshAlerts() {
+      const { data: alertRows, error } = await supabase.rpc('get_admin_compliance_alerts');
+      if (!error && Array.isArray(alertRows)) {
+        setComplianceAlerts((alertRows as ComplianceAlertRow[]).map(mapComplianceAlert));
+      }
+    }
+
     async function fetchInitial() {
-      // Recent rides (last 5)
-      const { data: rides } = await supabase
-        .from('rides')
-        .select(RECENT_RIDE_SELECT)
-        .order('created_at', { ascending: false })
-        .limit(5);
+      const [ridesRes, expensesRes, handoversRes, correctionsRes, corrCountRes, alertsRes] = await Promise.all([
+        supabase.from('rides').select(RECENT_RIDE_SELECT).order('created_at', { ascending: false }).limit(8),
+        supabase.from('expenses').select(RECENT_EXPENSE_SELECT).order('created_at', { ascending: false }).limit(8),
+        supabase.from('cash_handovers').select(RECENT_HANDOVER_SELECT).order('created_at', { ascending: false }).limit(6),
+        supabase
+          .from('correction_requests')
+          .select(RECENT_CORRECTION_SELECT)
+          .eq('status', 'pending')
+          .order('created_at', { ascending: false })
+          .limit(6),
+        supabase.from('correction_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+        supabase.rpc('get_admin_compliance_alerts'),
+      ]);
 
-      if (rides) setRecentActivity(rides.map(mapRecentRide));
+      const merged: AdminNotification[] = [
+        ...(ridesRes.data ?? []).map(mapRideNotification),
+        ...(expensesRes.data ?? []).map(mapExpenseNotification),
+        ...(handoversRes.data ?? []).map(mapHandoverNotification),
+        ...(correctionsRes.data ?? []).map(mapCorrectionNotification),
+      ]
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        .slice(0, MAX_ITEMS);
 
-      // Pending correction requests count
-      const { count } = await supabase
-        .from('correction_requests')
-        .select('id', { count: 'exact', head: true })
-        .eq('status', 'pending');
-
-      setPendingCorrectionCount(count ?? 0);
+      setLastSeenAt(readInitialSeenAt());
+      setNotifications(merged);
+      setPendingCorrectionCount(corrCountRes.count ?? 0);
+      if (!alertsRes.error && Array.isArray(alertsRes.data)) {
+        setComplianceAlerts((alertsRes.data as ComplianceAlertRow[]).map(mapComplianceAlert));
+      }
     }
 
     fetchInitial();
 
-    // ── Realtime channel setup ─────────────────────────────────────────────
     const channel = supabase
       .channel('admin-live')
-
-      // daily_summary changes → flag that new data exists (don't re-aggregate live)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'daily_summary' },
-        () => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'daily_summary' }, () => {
+        setHasNewData(true);
+        refreshAlerts();
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'rides' }, async (payload) => {
+        const row = payload.new as { id: string };
+        const { data } = await supabase.from('rides').select(RECENT_RIDE_SELECT).eq('id', row.id).maybeSingle();
+        if (data) {
+          prepend(mapRideNotification(data));
           setHasNewData(true);
         }
-      )
-
-      // New rides → prepend to recent activity feed
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'rides' },
-        async (payload) => {
-          const newRide = payload.new as { id: string };
-          // Read the ride back with its driver and vehicle.
-          const { data } = await supabase.from('rides').select(RECENT_RIDE_SELECT).eq('id', newRide.id).maybeSingle();
-          if (!data) return;
-          const activity = mapRecentRide(data);
-          setRecentActivity((prev) => [activity, ...prev.filter(a => a.id !== activity.id)].slice(0, 5));
+        refreshAlerts();
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'expenses' }, async (payload) => {
+        const row = payload.new as { id: string };
+        const { data } = await supabase.from('expenses').select(RECENT_EXPENSE_SELECT).eq('id', row.id).maybeSingle();
+        if (data) {
+          prepend(mapExpenseNotification(data));
+          setHasNewData(true);
         }
-      )
-
-      // Correction requests: bump the pending badge
+        refreshAlerts();
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'cash_handovers' }, async (payload) => {
+        const row = payload.new as { id: string };
+        const { data } = await supabase.from('cash_handovers').select(RECENT_HANDOVER_SELECT).eq('id', row.id).maybeSingle();
+        if (data) prepend(mapHandoverNotification(data));
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'correction_requests' }, async (payload) => {
+        setPendingCorrectionCount((c) => c + 1);
+        const row = payload.new as { id: string };
+        const { data } = await supabase.from('correction_requests').select(RECENT_CORRECTION_SELECT).eq('id', row.id).maybeSingle();
+        if (data) prepend(mapCorrectionNotification(data));
+      })
       .on(
         'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'correction_requests' },
-        () => {
-          setPendingCorrectionCount((c) => c + 1);
-        }
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'correction_requests',
-          filter: 'status=neq.pending',
-        },
+        { event: 'UPDATE', schema: 'public', table: 'correction_requests', filter: 'status=neq.pending' },
         () => {
           setPendingCorrectionCount((c) => Math.max(0, c - 1));
         }
       )
-
       .subscribe((status) => {
         setIsConnected(status === 'SUBSCRIBED');
       });
@@ -152,7 +353,24 @@ export function useRealtimeAdmin(): AdminRealtimeState & { dismiss: () => void }
     return () => {
       supabase.removeChannel(channel);
     };
-  }, []);
+  }, [prepend]);
 
-  return { hasNewData, recentActivity, pendingCorrectionCount, isConnected, dismiss };
+  const seenTime = lastSeenAt ? new Date(lastSeenAt).getTime() : Number.MAX_SAFE_INTEGER;
+  const unreadCount = notifications.filter((n) => new Date(n.createdAt).getTime() > seenTime).length;
+  const dangerAlertCount = complianceAlerts.filter((a) => a.severity === 'danger').length;
+  const warningAlertCount = complianceAlerts.filter((a) => a.severity === 'warning').length;
+
+  return {
+    hasNewData,
+    notifications,
+    complianceAlerts,
+    dangerAlertCount,
+    warningAlertCount,
+    unreadCount,
+    lastSeenAt,
+    pendingCorrectionCount,
+    isConnected,
+    dismiss,
+    markAllRead,
+  };
 }

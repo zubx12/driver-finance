@@ -37,7 +37,7 @@ export function MySettlementCard() {
         <div className="flex gap-1">
           {months.map(m => (
             <button key={m} onClick={() => setMonth(m)}
-              className={`text-xs px-2 py-1 rounded-lg border ${m === month ? 'bg-indigo-600 text-white border-indigo-600' : 'border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400'}`}>
+              className={`text-xs px-2 py-1 rounded-lg border ${m === month ? 'bg-navy text-white border-navy' : 'border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400'}`}>
               {monthLabel(m).split(' ')[0]}
             </button>
           ))}
@@ -67,7 +67,7 @@ export function MySettlementCard() {
               {s.status === 'open' && s.pay_lines.some(p => p.status !== 'finalized') && (
                 <p className="text-[11px] text-zinc-400 text-center">Your pay is added once the office finalizes the month.</p>
               )}
-              <Link href="/driver/statement" className="block text-center text-xs font-semibold text-indigo-600 dark:text-indigo-400 pt-1">
+              <Link href="/driver/statement" className="block text-center text-xs font-semibold text-navy dark:text-gold pt-1">
                 See every ride, expense and handover →
               </Link>
             </>

@@ -6,6 +6,7 @@ const withPWA = withPWAInit({
 });
 
 const nextConfig: import('next').NextConfig = {
+  allowedDevOrigins: ['192.168.110.46', '192.168.*.*', '127.0.0.1'],
   turbopack: {}
 };
 

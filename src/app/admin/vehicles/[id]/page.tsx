@@ -1,165 +1,458 @@
 ﻿'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
-import { AssignmentHistory } from '@/components/admin/AssignmentHistory';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { ChevronLeft, AlertCircle, Save, Plus, Trash2, Users, Settings } from 'lucide-react';
 import Link from 'next/link';
+import {
+  AlertCircle,
+  Banknote,
+  Car,
+  ChevronLeft,
+  Clock,
+  Receipt,
+  Scale,
+  Settings,
+} from 'lucide-react';
+import { AssignmentHistory } from '@/components/admin/AssignmentHistory';
+import { DailyBookingsTable } from '@/components/admin/DailyBookingsTable';
+import { DateRangePicker } from '@/components/admin/DateRangePicker';
+import { LedgerPrintFooter, LedgerPrintHeader } from '@/components/admin/LedgerPrintHeader';
+import { VoucherPrintSheet } from '@/components/admin/VoucherPrintSheet';
+import { AdminAddExpenseModal } from '@/components/admin/AdminAddExpenseModal';
+import { LedgerActionsMenu } from '@/components/admin/LedgerActionsMenu';
+import {
+  SearchableDriverPicker,
+  type DriverPickerValue,
+} from '@/components/admin/SearchableDriverPicker';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { createClient } from '@/lib/supabase/client';
+import { useToast } from '@/components/ui/ToastProvider';
+import { readApiError } from '@/lib/http/apiError';
+import { getReceiptSignedUrl } from '@/lib/data/expenses';
+import {
+  fetchVehicleRangeRecords,
+  vehicleRangeCsv,
+  vouchersRangeCsv,
+  type VehicleRangeRecords,
+} from '@/lib/data/rangeReports';
+import { downloadCsv } from '@/lib/csv';
+import { monthOf, riyadhToday, type DateRange } from '@/lib/dates';
+import { formatAmount, formatSar } from '@/lib/format';
 
-interface Partner { id: string; name: string; }
-interface Split { id: string; partnerId: string; name: string; percentage: string; }
-interface Vehicle { id: string; make: string; model: string; plate_number: string; }
-
-export default function VehicleSplitPage() {
+export default function VehicleDetailPage() {
   const { id: vehicleId } = useParams() as { id: string };
-  const [vehicle, setVehicle] = useState<Vehicle | null>(null);
-  const [splits, setSplits] = useState<Split[]>([]);
-  const [allPartners, setAllPartners] = useState<Partner[]>([]);
-  const [total, setTotal] = useState(0);
-  const [isSaving, setIsSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const today = riyadhToday();
 
-  const load = useCallback(async () => {
-    const supabase = createClient();
-    const [vRes, pRes, spRes] = await Promise.all([
-      supabase.from('vehicles').select('id,make,model,plate_number').eq('id', vehicleId).single(),
-      supabase.from('partners').select('id,name').eq('status','Active').order('name'),
-      supabase.from('vehicle_partners').select('id,partner_id,percentage,partners(name)').eq('vehicle_id', vehicleId).is('effective_to', null),
-    ]);
-    if (vRes.data) setVehicle(vRes.data);
-    if (pRes.data) setAllPartners(pRes.data);
-    if (spRes.data) {
-      setSplits(spRes.data.map((s: any) => ({
-        id: s.id,
-        partnerId: s.partner_id,
-        name: (s.partners as any)?.name ?? 'Unknown',
-        percentage: String(s.percentage),
-      })));
+  const [range, setRange] = useState<DateRange>(() => {
+    if (typeof window !== 'undefined') {
+      const sp = new URLSearchParams(window.location.search);
+      const from = sp.get('from');
+      const to = sp.get('to');
+      if (from && to && /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to) && from <= to) {
+        return { start: from, end: to > today ? today : to };
+      }
     }
+    return { start: monthOf(today).start, end: today };
+  });
+
+  const [printMode, setPrintMode] = useState<'ledger' | 'vouchers'>('ledger');
+  const [reloadTick, setReloadTick] = useState(0);
+  const rangeKey = `${vehicleId}:${range.start}:${range.end}:${reloadTick}`;
+  const [rangeState, setRangeState] = useState<{
+    key: string;
+    vehicle: VehicleRangeRecords['vehicle'] | null;
+    records: VehicleRangeRecords | null;
+    error: string | null;
+  }>({ key: '', vehicle: null, records: null, error: null });
+  const records = rangeState.records;
+  const vehicle = rangeState.vehicle ?? records?.vehicle ?? null;
+  const error = rangeState.error;
+  const loading = rangeState.key !== rangeKey;
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [assignedDriver, setAssignedDriver] = useState<DriverPickerValue | null>(null);
+  const [assigningDriver, setAssigningDriver] = useState(false);
+  const [historyTick, setHistoryTick] = useState(0);
+  const toast = useToast();
+
+  useEffect(() => {
+    if (!vehicleId) return;
+    let active = true;
+    createClient()
+      .from('drivers')
+      .select('id, name, username')
+      .eq('vehicle_id', vehicleId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (active) setAssignedDriver(data ? (data as DriverPickerValue) : null);
+      });
+    return () => {
+      active = false;
+    };
   }, [vehicleId]);
 
-  useEffect(() => { load(); }, [load]);
-  useEffect(() => {
-    setTotal(splits.reduce((s, r) => s + (parseFloat(r.percentage) || 0), 0));
-  }, [splits]);
-
-  const availablePartners = allPartners.filter(p => !splits.some(s => s.partnerId === p.id));
-
-  const handleSave = async () => {
-    if (Math.abs(total - 100) > 0.01) return;
-    setIsSaving(true); setError(null);
-    const res = await fetch('/api/admin/vehicle-splits', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ vehicleId, splits: splits.map(s => ({ partnerId: s.partnerId, percentage: s.percentage })) }),
-    });
-    const json = await res.json();
-    if (!res.ok) { setError(json.message); setIsSaving(false); return; }
-    setSaved(true); setIsSaving(false);
+  const handleAssignDriver = async (driver: DriverPickerValue | null) => {
+    const prev = assignedDriver;
+    setAssigningDriver(true);
+    setActionError(null);
+    setAssignedDriver(driver);
+    try {
+      const res = await fetch('/api/admin/assign-driver', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ vehicle_id: vehicleId, driver_id: driver?.id ?? null }),
+      });
+      if (!res.ok) {
+        throw new Error(await readApiError(res, 'Could not assign driver.'));
+      }
+      setHistoryTick((t) => t + 1);
+      toast.success(
+        driver ? `${driver.name} assigned to vehicle` : 'Driver unassigned from vehicle'
+      );
+    } catch (e) {
+      setAssignedDriver(prev);
+      const msg = e instanceof Error ? e.message : 'Could not assign driver.';
+      setActionError(msg);
+      toast.error(msg);
+    } finally {
+      setAssigningDriver(false);
+    }
   };
 
-  const isExact = Math.abs(total - 100) < 0.01;
-  const isOver = total > 100;
+  const changeRange = (next: DateRange) => {
+    setRange(next);
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}?from=${next.start}&to=${next.end}`
+    );
+  };
 
-  if (!vehicle) return <div className="p-8 text-zinc-400 text-sm">Loading vehicle...</div>;
+  useEffect(() => {
+    const onAfterPrint = () => setPrintMode('ledger');
+    window.addEventListener('afterprint', onAfterPrint);
+    return () => window.removeEventListener('afterprint', onAfterPrint);
+  }, []);
+
+  const triggerPrintVouchers = () => {
+    setPrintMode('vouchers');
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => window.print());
+    });
+  };
+
+  useEffect(() => {
+    if (!vehicleId) return;
+    let active = true;
+    const key = `${vehicleId}:${range.start}:${range.end}:${reloadTick}`;
+    fetchVehicleRangeRecords(vehicleId, range.start, range.end)
+      .then((res) => {
+        if (!active) return;
+        setRangeState({ key, vehicle: res.vehicle, records: res, error: null });
+      })
+      .catch((e) => {
+        if (!active) return;
+        setRangeState((prev) => ({
+          key,
+          vehicle: prev.vehicle,
+          records: null,
+          error: e instanceof Error ? e.message : 'Vehicle records could not be loaded.',
+        }));
+      });
+    return () => { active = false; };
+  }, [vehicleId, range.start, range.end, reloadTick]);
+
+  const openReceipt = async (path: string) => {
+    setActionError(null);
+    try {
+      window.open(await getReceiptSignedUrl(path, 300), '_blank', 'noopener');
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'The receipt could not be opened.');
+    }
+  };
+
+  const exportCsv = () => {
+    if (!records) return;
+    const label = `${records.vehicle.make} ${records.vehicle.model} (${records.vehicle.plate_number})`;
+    const safePlate = records.vehicle.plate_number.replace(/[^A-Za-z0-9_-]/g, '-');
+    downloadCsv(
+      `vehicle-ledger-${safePlate}-${range.start}-to-${range.end}.csv`,
+      vehicleRangeCsv(label, range, records)
+    );
+  };
+
+  const exportVouchersCsv = () => {
+    if (!records) return;
+    const label = `${records.vehicle.make} ${records.vehicle.model} (${records.vehicle.plate_number})`;
+    const safePlate = records.vehicle.plate_number.replace(/[^A-Za-z0-9_-]/g, '-');
+    downloadCsv(
+      `vehicle-vouchers-${safePlate}-${range.start}-to-${range.end}.csv`,
+      vouchersRangeCsv(`Vehicle Vouchers — ${label}`, range, records.rides)
+    );
+  };
+
+  if (error && !vehicle) {
+    return (
+      <div className="max-w-7xl mx-auto p-6 space-y-4">
+        <Link href="/admin/vehicles" className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-soft hover:text-ink">
+          <ChevronLeft className="h-4 w-4" />
+          Back to Vehicles
+        </Link>
+        <div role="alert" className="p-4 rounded-xl border border-red-200 bg-red-50 text-sm text-red-700 dark:bg-red-950/20 dark:border-red-800 dark:text-red-400">
+          {error}
+        </div>
+      </div>
+    );
+  }
+
+  const s = records?.summary;
 
   return (
-    <div className="space-y-8 max-w-3xl mx-auto">
-      <div className="flex items-center gap-4">
-        <Link href="/admin/vehicles">
-          <Button variant="outline" size="icon" className="h-9 w-9 rounded-xl border-zinc-200 dark:border-zinc-800">
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-        </Link>
-        <div className="flex-1">
-          <h1 className="text-2xl font-bold tracking-tight">Partner Split</h1>
-          <p className="text-zinc-500 dark:text-zinc-400 text-sm">{vehicle.make} {vehicle.model} · {vehicle.plate_number}</p>
+    <div className="space-y-6 max-w-7xl mx-auto print:space-y-4">
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 print:hidden">
+        <div className="flex items-center gap-4">
+          <Link href="/admin/vehicles" className="print:hidden">
+            <Button variant="outline" size="icon" className="h-9 w-9 rounded-xl border-line">
+              <ChevronLeft className="h-4 w-4" />
+            </Button>
+          </Link>
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-ink">
+              {vehicle ? `${vehicle.make} ${vehicle.model}` : 'Vehicle Records'}
+            </h1>
+            {vehicle && (
+              <p className="text-ink-soft text-sm flex flex-wrap items-center gap-2 mt-0.5">
+                <span className="font-semibold text-ink">{vehicle.plate_number}</span>
+                {vehicle.year && <span>· {vehicle.year}</span>}
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
+                    vehicle.status?.toLowerCase() === 'active'
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400'
+                      : 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400'
+                  }`}
+                >
+                  {vehicle.status}
+                </span>
+              </p>
+            )}
+          </div>
         </div>
-        <Link href={`/admin/vehicles/${vehicleId}/setup`}>
-          <Button variant="outline" className="gap-2 rounded-xl border-zinc-200 dark:border-zinc-800">
-            <Settings className="h-4 w-4" />Driver Pay Setup
-          </Button>
-        </Link>
-      </div>
 
-      {saved && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 dark:bg-emerald-950/20 dark:border-emerald-800 rounded-xl text-sm text-emerald-700 dark:text-emerald-400 font-medium">
-          ✓ Partner split saved successfully.
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-ink-soft hidden sm:inline">Driver:</span>
+            <SearchableDriverPicker
+              currentDriver={assignedDriver}
+              disabled={assigningDriver}
+              onSelect={handleAssignDriver}
+            />
+          </div>
+          <LedgerActionsMenu
+            disabled={!records || loading}
+            hasVouchers={Boolean(records?.rides.some((r) => r.payment_method === 'Voucher'))}
+            onExportCsv={exportCsv}
+            onPrintLedger={() => {
+              setPrintMode('ledger');
+              requestAnimationFrame(() => window.print());
+            }}
+            onPrintVouchers={triggerPrintVouchers}
+            onExportVouchersCsv={exportVouchersCsv}
+          />
+          <AdminAddExpenseModal
+            defaultVehicleId={vehicleId}
+            onCreated={() => setReloadTick((t) => t + 1)}
+          />
+          <Link href={`/admin/vehicles/${vehicleId}/setup`}>
+            <Button variant="outline" className="h-9 gap-1.5 rounded-lg border-line text-xs font-semibold">
+              <Settings className="h-3.5 w-3.5" />
+              Pay Setup
+            </Button>
+          </Link>
+        </div>
+      </header>
+
+      <DateRangePicker range={range} onChange={changeRange} />
+
+      {error && (
+        <div role="alert" className="p-3 bg-red-50 border border-red-200 dark:bg-red-950/20 dark:border-red-800 rounded-xl flex items-center gap-2 text-sm text-red-700 dark:text-red-400">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          {error}
         </div>
       )}
 
-      <Card className="border-zinc-200 dark:border-zinc-800 rounded-2xl overflow-hidden shadow-sm">
-        <CardHeader className="bg-zinc-50 dark:bg-zinc-900/50 border-b border-zinc-100 dark:border-zinc-800 p-6">
-          <CardTitle className="flex items-center gap-2"><Users className="h-5 w-5 text-indigo-500" />Ownership Distribution</CardTitle>
-          <CardDescription>Assign exact percentage shares for revenue calculations. Total must equal exactly 100%.</CardDescription>
-        </CardHeader>
-        <CardContent className="p-6 space-y-4">
-          {splits.map((split) => (
-            <div key={split.id} className="flex items-center gap-4 p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950">
-              <div className="flex-1">
-                <label className="text-xs font-semibold text-zinc-500 uppercase tracking-wider block mb-1">Partner</label>
-                <select
-                  value={split.partnerId}
-                  onChange={(e) => {
-                    const p = allPartners.find(p => p.id === e.target.value);
-                    setSplits(splits.map(s => s.id === split.id ? { ...s, partnerId: e.target.value, name: p?.name ?? '' } : s));
-                    setSaved(false);
-                  }}
-                  className="w-full h-9 px-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 text-sm font-medium"
-                >
-                  <option value={split.partnerId}>{split.name}</option>
-                  {availablePartners.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
-              </div>
-              <div className="w-32">
-                <label className="text-xs font-semibold text-zinc-500 uppercase tracking-wider block mb-1">Share %</label>
-                <div className="relative">
-                  <input
-                    type="number" step="0.1" min="0" max="100"
-                    value={split.percentage}
-                    onChange={(e) => { setSplits(splits.map(s => s.id === split.id ? { ...s, percentage: e.target.value } : s)); setSaved(false); }}
-                    className="w-full h-9 pl-3 pr-8 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm font-bold text-indigo-700 dark:text-indigo-400"
-                  />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 text-sm font-bold">%</span>
-                </div>
-              </div>
-              <div className="pt-5">
-                <Button variant="ghost" size="icon" onClick={() => { setSplits(splits.filter(s => s.id !== split.id)); setSaved(false); }} className="h-9 w-9 text-rose-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50">
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
-          ))}
+      {actionError && (
+        <div role="alert" className="p-3 bg-red-50 border border-red-200 dark:bg-red-950/20 dark:border-red-800 rounded-xl flex items-center gap-2 text-sm text-red-700 dark:text-red-400">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          {actionError}
+        </div>
+      )}
 
-          {availablePartners.length > 0 && (
-            <Button variant="outline" onClick={() => { const p = availablePartners[0]; setSplits([...splits, { id: `new-${Date.now()}`, partnerId: p.id, name: p.name, percentage: '0' }]); setSaved(false); }}
-              className="w-full border-dashed border-2 rounded-xl h-12 text-zinc-600 dark:text-zinc-400 hover:text-indigo-600 hover:border-indigo-300 dark:hover:border-indigo-700">
-              <Plus className="h-4 w-4 mr-2" />Add Partner
-            </Button>
-          )}
-
-          {error && <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700"><AlertCircle className="inline h-4 w-4 mr-1" />{error}</div>}
-
-          <div className={`p-4 rounded-xl flex items-center justify-between border ${isExact ? 'bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/30 dark:border-emerald-900/50 dark:text-emerald-300' : isOver ? 'bg-rose-50 border-rose-200 text-rose-800 dark:bg-rose-950/30 dark:border-rose-800/50 dark:text-rose-300' : 'bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/30 dark:border-amber-800/50 dark:text-amber-300'}`}>
-            <div>
-              <div className="font-bold text-lg">Total: {total.toFixed(1)}%</div>
-              <div className="text-xs opacity-80">
-                {isExact ? 'Perfectly balanced — ready to save.' : isOver ? `Over by ${(total - 100).toFixed(1)}%` : `Need ${(100 - total).toFixed(1)}% more.`}
-              </div>
-            </div>
-            <Button onClick={handleSave} disabled={!isExact || isSaving}
-              className={`rounded-xl h-10 px-6 font-semibold shadow-sm ${isExact ? 'bg-indigo-600 text-white hover:bg-indigo-700' : 'bg-zinc-200 text-zinc-400 cursor-not-allowed'}`}>
-              {isSaving ? 'Saving...' : <><Save className="h-4 w-4 mr-2" />Save Split</>}
-            </Button>
+      {loading && !records ? (
+        <div className="space-y-4">
+          <div className="grid gap-4 grid-cols-2 lg:grid-cols-5">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="h-24 bg-zinc-100 dark:bg-zinc-800 rounded-xl animate-pulse" />
+            ))}
           </div>
-        </CardContent>
-      </Card>
+          <div className="h-64 bg-zinc-100 dark:bg-zinc-800 rounded-xl animate-pulse" />
+        </div>
+      ) : (
+        records &&
+        s && (
+          <>
+            {printMode === 'vouchers' && (
+              <VoucherPrintSheet
+                title="VEHICLE VOUCHER STATEMENT"
+                start={range.start}
+                end={range.end}
+                details={[
+                  {
+                    label: 'Vehicle',
+                    primary: `${records.vehicle.make} ${records.vehicle.model}`,
+                    secondary: records.vehicle.year ? `Year: ${records.vehicle.year}` : null,
+                  },
+                  {
+                    label: 'Plate & Status',
+                    primary: records.vehicle.plate_number,
+                    secondary: `Status: ${records.vehicle.status}`,
+                  },
+                  {
+                    label: 'Driver(s) in Period',
+                    primary:
+                      Array.from(
+                        new Set(
+                          records.rides
+                            .filter((r) => r.payment_method === 'Voucher')
+                            .map((r) => r.driver_name)
+                            .filter((x): x is string => Boolean(x))
+                        )
+                      ).join(', ') || 'No voucher activity',
+                    secondary: `${s.voucher_rides} voucher${s.voucher_rides === 1 ? '' : 's'}`,
+                  },
+                ]}
+                rides={records.rides}
+                showDriver
+              />
+            )}
 
-      <AssignmentHistory vehicleId={vehicleId} />
+            <div className={printMode === 'vouchers' ? 'print:hidden space-y-6' : 'space-y-6'}>
+              {printMode === 'ledger' && (
+                <LedgerPrintHeader
+              title="VEHICLE FINANCIAL LEDGER"
+              start={range.start}
+              end={range.end}
+              details={[
+                {
+                  label: 'Vehicle',
+                  primary: `${records.vehicle.make} ${records.vehicle.model}`,
+                  secondary: records.vehicle.year ? `Model Year: ${records.vehicle.year}` : null,
+                },
+                {
+                  label: 'Plate & Status',
+                  primary: records.vehicle.plate_number,
+                  secondary: `Status: ${records.vehicle.status}`,
+                },
+                {
+                  label: 'Driver(s) in Period',
+                  primary:
+                    Array.from(
+                      new Set(
+                        [
+                          ...records.rides.map((r) => r.driver_name),
+                          ...records.expenses.map((e) => e.driver_name),
+                        ].filter((x): x is string => Boolean(x))
+                      )
+                    ).join(', ') || 'No driver activity',
+                  secondary: `${s.rides_count} booking${s.rides_count === 1 ? '' : 's'} recorded`,
+                },
+              ]}
+              summary={s}
+            />
+              )}
+
+            <div className="grid gap-4 grid-cols-2 lg:grid-cols-5 print:hidden">
+              {[
+                {
+                  label: 'Bookings',
+                  value: String(s.rides_count),
+                  note: `${s.cash_rides} cash · ${s.voucher_rides} voucher`,
+                  icon: Car,
+                  accent: 'text-navy dark:text-gold',
+                  bg: 'bg-navy/10 dark:bg-slate-800',
+                },
+                {
+                  label: 'Total Revenue',
+                  value: formatSar(s.total_revenue),
+                  note: `Cash ${formatAmount(s.cash_revenue)} · Vouchers ${formatAmount(s.voucher_revenue)}${Number(s.other_revenue ?? 0) > 0 ? ` · Card/Transfer ${formatAmount(s.other_revenue)}` : ''}`,
+                  icon: Banknote,
+                  accent: 'text-navy dark:text-gold',
+                  bg: 'bg-navy/10 dark:bg-slate-800',
+                },
+                {
+                  label: 'Total Expenses',
+                  value: formatSar(s.expenses_total),
+                  note: 'Vehicle & charged costs',
+                  icon: Receipt,
+                  accent: 'text-rose-700 dark:text-rose-400',
+                  bg: 'bg-rose-50 dark:bg-rose-950/40',
+                },
+                {
+                  label: 'Net Revenue',
+                  value: formatSar(s.net_revenue),
+                  note: 'Revenue − Expenses',
+                  icon: Scale,
+                  accent: Number(s.net_revenue) >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400',
+                  bg: Number(s.net_revenue) >= 0 ? 'bg-emerald-50 dark:bg-emerald-950/40' : 'bg-rose-50 dark:bg-rose-950/40',
+                },
+                {
+                  label: 'Vouchers Outstanding',
+                  value: formatSar(s.vouchers_outstanding),
+                  note: Number(s.vouchers_outstanding) > 0 ? 'Pending collection' : 'All vouchers settled',
+                  icon: Clock,
+                  accent: Number(s.vouchers_outstanding) > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-ink-soft',
+                  bg: Number(s.vouchers_outstanding) > 0 ? 'bg-amber-50 dark:bg-amber-950/40' : 'bg-zinc-100 dark:bg-zinc-800',
+                },
+              ].map((card) => {
+                const Icon = card.icon;
+                return (
+                  <Card key={card.label} className="border-line bg-surface">
+                    <CardHeader className="pb-1 flex flex-row items-center justify-between space-y-0">
+                      <CardTitle className="text-xs font-semibold text-ink-soft uppercase tracking-wider">
+                        {card.label}
+                      </CardTitle>
+                      <div className={`h-8 w-8 rounded-lg flex items-center justify-center ${card.bg}`}>
+                        <Icon className={`h-4 w-4 ${card.accent}`} strokeWidth={1.75} />
+                      </div>
+                    </CardHeader>
+                    <CardContent>
+                      <div className={`text-xl font-bold tabular-nums ${card.accent === 'text-rose-700 dark:text-rose-400' ? 'text-rose-700 dark:text-rose-400' : 'text-ink'}`}>
+                        {card.value}
+                      </div>
+                      <p className="text-xs text-ink-soft mt-1">{card.note}</p>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+
+            <DailyBookingsTable
+              rides={records.rides}
+              expenses={records.expenses}
+              context="vehicle"
+              start={range.start}
+              end={range.end}
+              onOpenReceipt={openReceipt}
+              emptyTitle="No rides or expenses for this vehicle in the selected date range"
+            />
+              <LedgerPrintFooter />
+            </div>
+          </>
+        )
+      )}
+
+      <div className="print:hidden">
+        <AssignmentHistory key={`vhist-${vehicleId}-${historyTick}`} vehicleId={vehicleId} />
+      </div>
     </div>
   );
 }

@@ -1,16 +1,19 @@
 'use client';
 import { monthOf, riyadhToday } from '@/lib/dates';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Search, Edit, Receipt, Car, ImageIcon, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { createClient } from '@/lib/supabase/client';
 import { Drawer, DrawerClose, DrawerContent, DrawerFooter, DrawerHeader, DrawerTitle, DrawerTrigger } from '@/components/ui/drawer';
+import { formatSar } from '@/lib/format';
 
 type TrxType = 'All' | 'Ride' | 'Expense';
 interface Transaction { id: string; type: 'Ride' | 'Expense'; driverName: string; vehiclePlate: string; amount: number; detail: string; date: string; receipt_image_url?: string; }
+interface RawRideRow { id: string; amount: number; payment_method: string; ride_date: string; drivers: { name: string } | null; vehicles: { plate_number: string } | null; }
+interface RawExpenseRow { id: string; amount: number; category: string; expense_date: string; receipt_image_url?: string; drivers: { name: string } | null; vehicles: { plate_number: string } | null; }
 
 const PAGE_SIZE = 50;
 
@@ -33,76 +36,81 @@ export default function AdminTransactionsPage() {
     return () => clearTimeout(debounceRef.current);
   }, [search]);
 
-  const loadTransactions = useCallback(async () => {
-    setLoading(true);
-    const supabase = createClient();
-    const monthStart = monthOf(riyadhToday()).start;
-    const offset = (page - 1) * PAGE_SIZE;
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      const supabase = createClient();
+      const monthStart = monthOf(riyadhToday()).start;
+      const offset = (page - 1) * PAGE_SIZE;
 
-    const results: Transaction[] = [];
-    let total = 0;
+      const results: Transaction[] = [];
+      let total = 0;
 
-    if (filter === 'All' || filter === 'Ride') {
-      let rideQuery = supabase.from('rides')
-        .select('id, amount, payment_method, ride_date, drivers(name), vehicles(plate_number)', { count: 'exact' })
-        .gte('ride_date', monthStart)
-        .order('ride_date', { ascending: false });
+      if (filter === 'All' || filter === 'Ride') {
+        let rideQuery = supabase.from('rides')
+          .select('id, amount, payment_method, ride_date, drivers(name), vehicles(plate_number)', { count: 'exact' })
+          .gte('ride_date', monthStart)
+          .order('ride_date', { ascending: false });
 
-      if (debouncedSearch) {
-        rideQuery = rideQuery.ilike('drivers.name', `%${debouncedSearch}%`);
+        if (debouncedSearch) {
+          rideQuery = rideQuery.ilike('drivers.name', `%${debouncedSearch}%`);
+        }
+
+        rideQuery = filter === 'Ride'
+          ? rideQuery.range(offset, offset + PAGE_SIZE - 1)
+          : rideQuery.limit(PAGE_SIZE);
+
+        const ridesRes = await rideQuery;
+        const rides: Transaction[] = ((ridesRes.data ?? []) as unknown as RawRideRow[]).map((r) => ({
+          id: 'RDE-' + r.id.slice(0, 6).toUpperCase(),
+          type: 'Ride' as const,
+          driverName: r.drivers?.name ?? 'Unknown',
+          vehiclePlate: r.vehicles?.plate_number ?? '—',
+          amount: r.amount,
+          detail: r.payment_method,
+          date: r.ride_date,
+        }));
+        results.push(...rides);
+        total += ridesRes.count ?? 0;
       }
 
-      if (filter === 'Ride') {
-        rideQuery = rideQuery.range(offset, offset + PAGE_SIZE - 1);
-      } else {
-        rideQuery = rideQuery.limit(PAGE_SIZE);
+      if (filter === 'All' || filter === 'Expense') {
+        let expQuery = supabase.from('expenses')
+          .select('id, amount, category, expense_date, receipt_image_url, drivers(name), vehicles(plate_number)', { count: 'exact' })
+          .gte('expense_date', monthStart)
+          .order('expense_date', { ascending: false });
+
+        if (debouncedSearch) {
+          expQuery = expQuery.ilike('drivers.name', `%${debouncedSearch}%`);
+        }
+
+        expQuery = filter === 'Expense'
+          ? expQuery.range(offset, offset + PAGE_SIZE - 1)
+          : expQuery.limit(PAGE_SIZE);
+
+        const expensesRes = await expQuery;
+        const expenses: Transaction[] = ((expensesRes.data ?? []) as unknown as RawExpenseRow[]).map((e) => ({
+          id: 'EXP-' + e.id.slice(0, 6).toUpperCase(),
+          type: 'Expense' as const,
+          driverName: e.drivers?.name ?? 'Unknown',
+          vehiclePlate: e.vehicles?.plate_number ?? '—',
+          amount: e.amount,
+          detail: e.category,
+          date: e.expense_date,
+          receipt_image_url: e.receipt_image_url,
+        }));
+        results.push(...expenses);
+        total += expensesRes.count ?? 0;
       }
 
-      const ridesRes = await rideQuery;
-      const rides: Transaction[] = (ridesRes.data ?? []).map((r: any) => ({
-        id: 'RDE-' + r.id.slice(0,6).toUpperCase(), type: 'Ride' as const,
-        driverName: r.drivers?.name ?? 'Unknown', vehiclePlate: r.vehicles?.plate_number ?? '—',
-        amount: r.amount, detail: r.payment_method, date: r.ride_date,
-      }));
-      results.push(...rides);
-      total += ridesRes.count ?? 0;
+      if (!active) return;
+      setTransactions(results.sort((a, b) => b.date.localeCompare(a.date)).slice(0, PAGE_SIZE));
+      setTotalCount(total);
+      setLoading(false);
     }
-
-    if (filter === 'All' || filter === 'Expense') {
-      let expQuery = supabase.from('expenses')
-        .select('id, amount, category, expense_date, receipt_image_url, drivers(name), vehicles(plate_number)', { count: 'exact' })
-        .gte('expense_date', monthStart)
-        .order('expense_date', { ascending: false });
-
-      if (debouncedSearch) {
-        expQuery = expQuery.ilike('drivers.name', `%${debouncedSearch}%`);
-      }
-
-      if (filter === 'Expense') {
-        expQuery = expQuery.range(offset, offset + PAGE_SIZE - 1);
-      } else {
-        expQuery = expQuery.limit(PAGE_SIZE);
-      }
-
-      const expensesRes = await expQuery;
-      const expenses: Transaction[] = (expensesRes.data ?? []).map((e: any) => ({
-        id: 'EXP-' + e.id.slice(0,6).toUpperCase(), type: 'Expense' as const,
-        driverName: e.drivers?.name ?? 'Unknown', vehiclePlate: e.vehicles?.plate_number ?? '—',
-        amount: e.amount, detail: e.category, date: e.expense_date, receipt_image_url: e.receipt_image_url,
-      }));
-      results.push(...expenses);
-      total += expensesRes.count ?? 0;
-    }
-
-    setTransactions(results.sort((a, b) => b.date.localeCompare(a.date)).slice(0, PAGE_SIZE));
-    setTotalCount(total);
-    setLoading(false);
+    void load();
+    return () => { active = false; };
   }, [filter, debouncedSearch, page]);
-
-  useEffect(() => { loadTransactions(); }, [loadTransactions]);
-
-  // Reset page when filter changes
-  useEffect(() => { setPage(1); }, [filter]);
 
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
 
@@ -115,7 +123,7 @@ export default function AdminTransactionsPage() {
         </div>
         <div className="flex gap-2">
           {(['All','Ride','Expense'] as TrxType[]).map(f => (
-            <Button key={f} variant={filter===f?'default':'outline'} onClick={() => setFilter(f)} className={filter===f?'bg-indigo-600 text-white':''}>{f}</Button>
+            <Button key={f} variant={filter===f?'default':'outline'} onClick={() => { setFilter(f); setPage(1); setLoading(true); }} className={filter===f?'bg-navy text-white':''}>{f}</Button>
           ))}
         </div>
       </header>
@@ -158,7 +166,7 @@ export default function AdminTransactionsPage() {
                         <div className="font-medium">{trx.driverName}</div>
                         <div className="text-xs text-zinc-500 flex items-center gap-2">
                           {trx.vehiclePlate} &middot; {trx.detail}
-                          {trx.receipt_image_url && (
+                          {trx.receipt_image_url && !trx.receipt_image_url.endsWith('/admin-entry') && (
                             <Drawer>
                               <DrawerTrigger>
                                 <Button variant="outline" size="sm" className="h-6 px-2 text-[10px] gap-1"><ImageIcon className="h-3 w-3" />Receipt</Button>
@@ -180,7 +188,7 @@ export default function AdminTransactionsPage() {
                           )}
                         </div>
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap font-bold">SAR {trx.amount.toLocaleString()}</td>
+                      <td className="px-6 py-4 whitespace-nowrap font-bold">{formatSar(trx.amount)}</td>
                       <td className="px-6 py-4 whitespace-nowrap text-zinc-500">{trx.date}</td>
                       <td className="px-6 py-4 whitespace-nowrap text-right">
                         <Button variant="outline" size="sm" className="h-8 rounded-lg text-xs" disabled><Edit className="h-3.5 w-3.5 mr-1.5"/>Admin Edit</Button>

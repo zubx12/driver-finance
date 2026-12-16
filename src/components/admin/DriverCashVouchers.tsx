@@ -2,161 +2,362 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { CheckCircle2, Lock } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { createClient } from '@/lib/supabase/client';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { fetchDriverStatement, type DriverStatement } from '@/lib/data/reports';
+import { quickSettleDriverMonth } from '@/lib/data/settlements';
 import { SettlementBreakdown, balanceWords } from '@/components/SettlementBreakdown';
+import { riyadhToday } from '@/lib/dates';
+import { formatAmount, formatSar } from '@/lib/format';
+import { useToast } from '@/components/ui/ToastProvider';
 
-// Driver workspace, "Cash & vouchers" tab: the month's cash with the office
-// (the settlement, 7D) and the driver's vouchers grouped by payer, each with
-// who collected it and which partners hold it (7E).
+// Driver workspace, "Cash & Settlements" tab: the selected month's cash
+// balance with the office, direct month settlement, and submitted cash handovers.
 
-interface DriverVoucher {
-  ride_id: string; date: string; vehicle: string | null; payer_id: string | null; payer: string | null;
-  reference: string | null; amount: number; status: string;
-  collected_by: string | null; collected_by_role: string | null; collected_at: string | null;
-  handed_to: { partner: string; percentage: number; amount: number; paid_out_at: string | null }[];
-}
+const money = formatAmount;
+const HANDOVER_STATUS: Record<string, string> = {
+  submitted: 'Waiting for the office',
+  confirmed: 'Confirmed',
+  disputed: 'Disputed',
+};
 
-const money = (n: number) => Number(n).toLocaleString('en-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const HANDOVER_STATUS: Record<string, string> = { submitted: 'Waiting for the office', confirmed: 'Confirmed', disputed: 'Disputed' };
-
-export function DriverCashVouchers({ driverId, month, monthStart, monthEnd }: {
-  driverId: string; month: string; monthStart: string; monthEnd: string;
+export function DriverCashVouchers({
+  driverId,
+  month,
+  refreshKey = 0,
+  onSettled,
+}: {
+  driverId: string;
+  month: string;
+  refreshKey?: number;
+  onSettled?: () => void;
 }) {
+  const toast = useToast();
   const [st, setSt] = useState<DriverStatement | null>(null);
-  const [vouchers, setVouchers] = useState<DriverVoucher[] | null>(null);
-  const [scope, setScope] = useState<'month' | 'outstanding'>('month');
-  const [open, setOpen] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
+  const [settleOpen, setSettleOpen] = useState(false);
+  const [settledAmount, setSettledAmount] = useState('');
+  const [method, setMethod] = useState<'cash' | 'bank_transfer'>('cash');
+  const [reference, setReference] = useState('');
+  const [note, setNote] = useState('');
+  const [writeOff, setWriteOff] = useState('');
+  const [writeOffReason, setWriteOffReason] = useState('');
+  const [settling, setSettling] = useState(false);
+  const [settleError, setSettleError] = useState<string | null>(null);
+  const [settleNotice, setSettleNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let current = true;
     fetchDriverStatement(driverId, month)
-      .then(s => { if (current) setSt(s); })
-      .catch(e => { if (current) setError((e as Error).message); });
-    return () => { current = false; };
-  }, [driverId, month]);
-
-  useEffect(() => {
-    let current = true;
-    const args = scope === 'month'
-      ? { p_driver_id: driverId, p_from: monthStart, p_to: monthEnd }
-      : { p_driver_id: driverId, p_outstanding_only: true };
-    createClient().rpc('get_driver_vouchers', args).then(({ data, error: err }) => {
-      if (!current) return;
-      if (err) setError(err.message); else setVouchers((data ?? []) as DriverVoucher[]);
-    });
-    return () => { current = false; };
-  }, [driverId, monthStart, monthEnd, scope]);
+      .then((s) => {
+        if (current) {
+          setSt(s);
+          setSettleOpen(false);
+          setSettleError(null);
+        }
+      })
+      .catch((e) => {
+        if (current) setError((e as Error).message);
+      });
+    return () => {
+      current = false;
+    };
+  }, [driverId, month, refreshKey]);
 
   if (error) return <p role="alert" className="text-sm text-red-600">{error}</p>;
 
-  const groups = new Map<string, { payer: string; items: DriverVoucher[] }>();
-  for (const v of vouchers ?? []) {
-    const key = v.payer_id ?? 'none';
-    if (!groups.has(key)) groups.set(key, { payer: v.payer ?? 'No payer recorded', items: [] });
-    groups.get(key)!.items.push(v);
-  }
-  const total = (xs: DriverVoucher[], f?: (v: DriverVoucher) => boolean) =>
-    xs.filter(f ?? (() => true)).reduce((t, v) => t + Number(v.amount), 0);
   const handed = st?.handovers ?? [];
-  const byStatus = (s: string) => handed.filter(h => h.status === s).reduce((t, h) => t + Number(h.amount), 0);
+  const byStatus = (s: string) =>
+    handed.filter((h) => h.status === s).reduce((t, h) => t + Number(h.amount), 0);
+
+  const today = riyadhToday();
+  const settlement = st?.settlement;
+  const isMonthEnded = settlement ? settlement.period_end <= today : false;
+  const earlierOpenBlocker = settlement?.blockers.find((b) =>
+    b.includes('must be settled first')
+  );
+  const hasUnfinalizedPay = settlement?.blockers.some((b) =>
+    b.includes('not finalized')
+  );
+
+  const openSettleForm = () => {
+    if (!settlement) return;
+    setSettledAmount(
+      String(Math.round(Math.abs(settlement.closing_balance) * 100) / 100)
+    );
+    setMethod('cash');
+    setReference('');
+    setNote('');
+    setWriteOff('');
+    setWriteOffReason('');
+    setSettleError(null);
+    setSettleNotice(null);
+    setSettleOpen(true);
+  };
+
+  const handleSettle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!settlement) return;
+    const paidNum = Number(settledAmount || 0);
+    const writeOffNum =
+      settlement.driver_status === 'Leaving' ? Number(writeOff || 0) : 0;
+    if (!Number.isFinite(paidNum) || paidNum < 0 || !Number.isFinite(writeOffNum) || writeOffNum < 0) {
+      setSettleError('Enter valid non-negative amounts.');
+      return;
+    }
+    if (writeOffNum > 0 && !writeOffReason.trim()) {
+      setSettleError('Give the reason for the write-off.');
+      return;
+    }
+
+    setSettling(true);
+    setSettleError(null);
+    try {
+      const updated = await quickSettleDriverMonth({
+        driverId,
+        month,
+        settledAmount: paidNum,
+        method: paidNum > 0 ? method : null,
+        reference: reference.trim() || undefined,
+        note: note.trim() || undefined,
+        writeOff: writeOffNum,
+        writeOffReason: writeOffReason.trim() || undefined,
+      });
+      setSt((prev) => (prev ? { ...prev, settlement: updated } : prev));
+      setSettleOpen(false);
+      setSettleNotice('Month settled and balance updated.');
+      toast.success('Month settled and balance carried forward');
+      onSettled?.();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Settlement failed.';
+      setSettleError(msg);
+      toast.error(msg);
+    } finally {
+      setSettling(false);
+    }
+  };
 
   return (
-    <div className="space-y-6">
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card className="border-zinc-200 dark:border-zinc-800">
-          <CardHeader className="pb-2"><CardTitle className="text-sm font-semibold">Cash with the office this month</CardTitle></CardHeader>
-          <CardContent className="space-y-3">
-            {!st ? <div className="h-32 bg-zinc-100 dark:bg-zinc-800 rounded-xl animate-pulse" /> : (
-              <>
-                <SettlementBreakdown s={st.settlement} />
-                <p className="text-sm font-semibold">
-                  {balanceWords(st.settlement.status === 'closed' ? (st.settlement.carried_forward ?? 0) : st.settlement.closing_balance, 'office')}
-                  {st.settlement.status === 'closed' ? ' (settled)' : ''}
-                </p>
-                {st.settlement.status === 'open' && (
-                  <Link href={`/admin/month-end?tab=drivers&month=${month}`} className="text-xs text-indigo-600">Settle in Month End →</Link>
-                )}
-              </>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card className="border-zinc-200 dark:border-zinc-800">
-          <CardHeader className="pb-2"><CardTitle className="text-sm font-semibold">Cash handovers this month</CardTitle></CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            <div className="grid grid-cols-3 gap-2 text-center">
-              {[['Confirmed', byStatus('confirmed'), 'text-emerald-600'], ['Waiting', byStatus('submitted'), 'text-amber-600'],
-                ['Disputed', byStatus('disputed'), 'text-rose-600']].map(([label, amount, cls]) => (
-                <div key={label as string} className="rounded-lg bg-zinc-50 dark:bg-zinc-900/50 p-2">
-                  <p className="text-xs text-zinc-500">{label}</p>
-                  <p className={`font-bold ${cls}`}>{money(amount as number)}</p>
-                </div>
-              ))}
-            </div>
-            {handed.length === 0 ? <p className="text-zinc-400">No handovers this month.</p> : (
-              <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                {handed.map((h, i) => (
-                  <li key={i} className="flex justify-between gap-2 py-1.5">
-                    <span>{h.date} · {h.method === 'bank_transfer' ? 'bank transfer' : 'cash'}{h.reference ? ` · ref ${h.reference}` : ''}
-                      <span className="block text-xs text-zinc-500">{HANDOVER_STATUS[h.status] ?? h.status}{h.admin_note ? ` · ${h.admin_note}` : ''}</span></span>
-                    <span className="font-mono">{money(h.amount)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
+    <div className="grid gap-4 lg:grid-cols-2">
       <Card className="border-zinc-200 dark:border-zinc-800">
-        <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2 flex-wrap">
-          <CardTitle className="text-sm font-semibold">Vouchers by payer</CardTitle>
-          <div className="flex gap-1" role="group" aria-label="Which vouchers">
-            {([['month', 'This month'], ['outstanding', 'All outstanding']] as const).map(([k, label]) => (
-              <button key={k} onClick={() => setScope(k)} aria-pressed={scope === k}
-                className={`px-3 py-1 rounded-lg text-xs font-medium ${scope === k ? 'bg-indigo-600 text-white' : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400'}`}>
-                {label}
-              </button>
-            ))}
-          </div>
+        <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2">
+          <CardTitle className="text-sm font-semibold">Cash with the office this month</CardTitle>
+          {settlement?.status === 'closed' && (
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600">
+              <Lock className="h-3.5 w-3.5" />
+              Settled
+            </span>
+          )}
         </CardHeader>
-        <CardContent>
-          {!vouchers ? <div className="h-20 bg-zinc-100 dark:bg-zinc-800 rounded-xl animate-pulse" />
-            : vouchers.length === 0 ? <p className="text-sm text-zinc-400">{scope === 'month' ? 'No vouchers this month.' : 'No outstanding vouchers.'}</p>
-            : (
-            <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
-              {[...groups.entries()].map(([key, g]) => (
-                <div key={key} className="py-2">
-                  <button onClick={() => setOpen(o => ({ ...o, [key]: !o[key] }))} aria-expanded={!!open[key]}
-                    className="w-full flex items-center gap-2 text-left text-sm">
-                    {open[key] ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                    <span className="font-semibold flex-1">{g.payer}</span>
-                    <span className="text-xs text-zinc-500">{g.items.length} voucher{g.items.length === 1 ? '' : 's'}</span>
-                    <span className="text-xs text-emerald-600 w-28 text-right">collected {money(total(g.items, v => v.status === 'Collected'))}</span>
-                    <span className="text-xs text-amber-600 w-28 text-right">outstanding {money(total(g.items, v => v.status === 'Outstanding'))}</span>
-                    <span className="font-mono w-24 text-right">{money(total(g.items))}</span>
-                  </button>
-                  {open[key] && (
-                    <ul className="mt-2 ml-6 space-y-1 text-xs">
-                      {g.items.map(v => (
-                        <li key={v.ride_id} className="flex justify-between gap-3 rounded-md bg-zinc-50 dark:bg-zinc-900/40 px-3 py-1.5">
-                          <span>
-                            {v.date}{v.vehicle ? ` · ${v.vehicle}` : ''}{v.reference ? ` · ref ${v.reference}` : ''} · <b>{v.status}</b>
-                            {v.collected_by && ` · collected by ${v.collected_by} (${v.collected_by_role})${v.collected_at ? ` on ${v.collected_at.slice(0, 10)}` : ''}`}
-                            {v.handed_to.length > 0 && ` · held by ${v.handed_to.map(h => `${h.partner} ${h.percentage}%`).join(', ')}`}
+        <CardContent className="space-y-3">
+          {!settlement ? (
+            <div className="h-32 bg-zinc-100 dark:bg-zinc-800 rounded-xl animate-pulse" />
+          ) : (
+            <>
+              <SettlementBreakdown s={settlement} />
+              <p className="text-sm font-semibold">
+                {balanceWords(
+                  settlement.status === 'closed'
+                    ? (settlement.carried_forward ?? 0)
+                    : settlement.closing_balance,
+                  'office'
+                )}
+                {settlement.status === 'closed' ? ' (settled)' : ''}
+              </p>
+
+              {settleNotice && (
+                <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  {settleNotice}
+                </p>
+              )}
+
+              {settlement.status === 'open' && (
+                <div className="pt-1 border-t border-line/70 space-y-2.5">
+                  {!isMonthEnded ? (
+                    <p className="text-xs text-ink-soft">
+                      Month still in progress — record cash handovers anytime above.
+                    </p>
+                  ) : settlement.handovers_submitted_count > 0 ? (
+                    <p className="text-xs text-amber-700 dark:text-amber-400">
+                      Confirm waiting handover(s) in{' '}
+                      <Link href="/admin/inbox?tab=handovers" className="font-semibold underline">
+                        Inbox
+                      </Link>{' '}
+                      before settling this month.
+                    </p>
+                  ) : earlierOpenBlocker ? (
+                    <p className="text-xs text-amber-700 dark:text-amber-400">
+                      {earlierOpenBlocker} (switch Statement Month above to settle it).
+                    </p>
+                  ) : !settleOpen ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={openSettleForm}
+                      className="h-8 rounded-lg text-xs font-semibold"
+                    >
+                      Settle &amp; Close Month
+                    </Button>
+                  ) : (
+                    <form
+                      onSubmit={handleSettle}
+                      className="rounded-xl border border-line bg-zinc-50/70 dark:bg-zinc-900/40 p-3.5 space-y-3"
+                    >
+                      {hasUnfinalizedPay && (
+                        <p className="text-xs text-ink-soft">
+                          Monthly vehicle payout will be finalized automatically when settling.
+                        </p>
+                      )}
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <label className="block space-y-1">
+                          <span className="text-[11px] font-semibold text-ink-soft">
+                            {settlement.closing_balance >= 0 ? 'Driver pays now (SAR)' : 'Office pays now (SAR)'}
                           </span>
-                          <span className="font-mono">{money(v.amount)}</span>
-                        </li>
-                      ))}
-                    </ul>
+                          <Input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={settledAmount}
+                            onChange={(e) => setSettledAmount(e.target.value)}
+                            className="h-8 text-xs"
+                          />
+                        </label>
+                        <label className="block space-y-1">
+                          <span className="text-[11px] font-semibold text-ink-soft">Method</span>
+                          <select
+                            value={method}
+                            onChange={(e) => setMethod(e.target.value as 'cash' | 'bank_transfer')}
+                            className="h-8 w-full rounded-lg border border-line bg-surface px-2 text-xs text-ink"
+                          >
+                            <option value="cash">Cash</option>
+                            <option value="bank_transfer">Bank Transfer</option>
+                          </select>
+                        </label>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <label className="block space-y-1">
+                          <span className="text-[11px] font-semibold text-ink-soft">Reference</span>
+                          <Input
+                            type="text"
+                            value={reference}
+                            onChange={(e) => setReference(e.target.value)}
+                            placeholder="Optional"
+                            className="h-8 text-xs"
+                          />
+                        </label>
+                        <label className="block space-y-1">
+                          <span className="text-[11px] font-semibold text-ink-soft">Note</span>
+                          <Input
+                            type="text"
+                            value={note}
+                            onChange={(e) => setNote(e.target.value)}
+                            placeholder="Optional"
+                            className="h-8 text-xs"
+                          />
+                        </label>
+                      </div>
+
+                      {settlement.driver_status === 'Leaving' && (
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <label className="block space-y-1">
+                            <span className="text-[11px] font-semibold text-ink-soft">Write-off (SAR)</span>
+                            <Input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={writeOff}
+                              onChange={(e) => setWriteOff(e.target.value)}
+                              placeholder="0"
+                              className="h-8 text-xs"
+                            />
+                          </label>
+                          <label className="block space-y-1">
+                            <span className="text-[11px] font-semibold text-ink-soft">Write-off reason</span>
+                            <Input
+                              type="text"
+                              value={writeOffReason}
+                              onChange={(e) => setWriteOffReason(e.target.value)}
+                              placeholder="Required if writing off"
+                              className="h-8 text-xs"
+                            />
+                          </label>
+                        </div>
+                      )}
+
+                      {settleError && (
+                        <p role="alert" className="text-xs text-red-600 font-medium">
+                          {settleError}
+                        </p>
+                      )}
+
+                      <div className="flex justify-end gap-2">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setSettleOpen(false)}
+                          className="h-8 text-xs"
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          type="submit"
+                          size="sm"
+                          disabled={settling}
+                          className="h-8 rounded-lg bg-navy hover:bg-navy-light text-white text-xs font-semibold"
+                        >
+                          {settling ? 'Settling…' : `Confirm (${formatSar(Number(settledAmount || 0))})`}
+                        </Button>
+                      </div>
+                    </form>
                   )}
                 </div>
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className="border-zinc-200 dark:border-zinc-800">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm font-semibold">Cash handovers this month</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2 text-sm">
+          <div className="grid grid-cols-3 gap-2 text-center">
+            {[
+              ['Confirmed', byStatus('confirmed'), 'text-emerald-600'],
+              ['Waiting', byStatus('submitted'), 'text-amber-600'],
+              ['Disputed', byStatus('disputed'), 'text-rose-600'],
+            ].map(([label, amount, cls]) => (
+              <div key={label as string} className="rounded-lg bg-zinc-50 dark:bg-zinc-900/50 p-2">
+                <p className="text-xs text-zinc-500">{label}</p>
+                <p className={`font-bold ${cls}`}>{money(amount as number)}</p>
+              </div>
+            ))}
+          </div>
+          {handed.length === 0 ? (
+            <p className="text-zinc-400">No handovers this month.</p>
+          ) : (
+            <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
+              {handed.map((h, i) => (
+                <li key={i} className="flex justify-between gap-2 py-1.5">
+                  <span>
+                    {h.date} · {h.method === 'bank_transfer' ? 'bank transfer' : 'cash'}
+                    {h.reference ? ` · ref ${h.reference}` : ''}
+                    <span className="block text-xs text-zinc-500">
+                      {HANDOVER_STATUS[h.status] ?? h.status}
+                      {h.admin_note ? ` · ${h.admin_note}` : ''}
+                    </span>
+                  </span>
+                  <span className="tabular-nums">{money(h.amount)}</span>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
         </CardContent>
       </Card>

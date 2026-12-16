@@ -14,6 +14,8 @@ import { createClient } from '@/lib/supabase/client';
 import { retryEntry, discardEntry } from '@/lib/data/syncQueue';
 import { runSync } from '@/lib/sync/sync-engine';
 import { useMyExpenses, useMyRides } from '@/lib/db/use-my-entries';
+import { formatSar } from '@/lib/format';
+import { useToast } from '@/components/ui/ToastProvider';
 
 /** Local ids equal server ids; older app versions prefixed loaded entries with srv-. */
 const serverId = (id: string) => id.replace(/^srv-/, '');
@@ -75,6 +77,7 @@ function groupByDate<T extends { date: string }>(items: T[]): Record<string, T[]
 }
 
 export default function DriverHistoryPage() {
+  const toast = useToast();
   const [rideFilter, setRideFilter] = useState<'ALL' | 'CASH' | 'VOUCHER'>('ALL');
   const [dateFilter, setDateFilter] = useState<string>('All Time');
   const [collectingId, setCollectingId] = useState<string | null>(null);
@@ -113,13 +116,14 @@ export default function DriverHistoryPage() {
         .eq('id', serverId(id))
         .select('id');
       if (error || !data?.length) {
-        alert(error?.message ?? 'This entry can no longer be changed from the app. Use Flag to ask the office for a correction.');
+        toast.error(error?.message ?? 'This entry can no longer be changed from the app. Use Flag to ask the office for a correction.');
         return;
       }
     }
 
     if (type === 'ride') await db.rides.update(id, { amount: newAmount });
     else await db.expenses.update(id, { amount: newAmount });
+    toast.success('Entry amount updated');
   };
 
   // Mark a voucher ride as collected by this driver
@@ -135,9 +139,10 @@ export default function DriverHistoryPage() {
         if (error) throw new Error(error.message);
       }
       await db.rides.update(rideId, { paymentStatus: 'Collected' });
+      toast.success('Voucher marked as collected');
     } catch (err) {
       console.error('Failed to mark as collected:', err);
-      alert(`Could not mark voucher as collected: ${err instanceof Error ? err.message : 'unknown error'}`);
+      toast.error(`Could not mark voucher as collected: ${err instanceof Error ? err.message : 'unknown error'}`);
     }
     setCollectingId(null);
   };
@@ -250,7 +255,7 @@ export default function DriverHistoryPage() {
                   <span className="text-xs font-bold text-zinc-500 uppercase tracking-wider">
                     {new Date(date + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
                   </span>
-                  <span className="text-xs font-bold text-emerald-600">SAR {rides.reduce((s, r) => s + r.amount, 0).toLocaleString()}</span>
+                  <span className="text-xs font-bold text-emerald-600">{formatSar(rides.reduce((s, r) => s + r.amount, 0))}</span>
                 </div>
                 {rides.map(ride => (
                   <Card key={ride.id} className="overflow-hidden">
@@ -279,9 +284,9 @@ export default function DriverHistoryPage() {
                               />
                             ) : (
                               <div className="flex items-center gap-2">
-                                <p className="font-semibold">{ride.amount.toFixed(2)} SAR</p>
+                                <p className="font-semibold tabular-nums">{formatSar(ride.amount)}</p>
                                 {ride.date === todayStr && ride.syncStatus !== 'failed' && (
-                                  <button onClick={() => handleEditStart(ride)} className="p-1 text-zinc-400 hover:text-indigo-600">
+                                  <button onClick={() => handleEditStart(ride)} className="p-1 text-zinc-400 hover:text-navy dark:text-gold">
                                     <PencilLine className="h-3.5 w-3.5" />
                                   </button>
                                 )}
@@ -362,7 +367,7 @@ export default function DriverHistoryPage() {
                   <span className="text-xs font-bold text-zinc-500 uppercase tracking-wider">
                     {new Date(date + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
                   </span>
-                  <span className="text-xs font-bold text-emerald-600">SAR {exps.reduce((s, r) => s + r.amount, 0).toLocaleString()}</span>
+                  <span className="text-xs font-bold text-emerald-600">{formatSar(exps.reduce((s, r) => s + r.amount, 0))}</span>
                 </div>
                 {exps.map(exp => (
                   <Card key={exp.id} className="overflow-hidden">
@@ -385,9 +390,9 @@ export default function DriverHistoryPage() {
                               />
                             ) : (
                               <div className="flex items-center gap-2">
-                                <p className="font-semibold text-lg">{exp.amount.toFixed(2)} SAR</p>
+                                <p className="font-semibold text-lg tabular-nums">{formatSar(exp.amount)}</p>
                                 {exp.date === todayStr && exp.syncStatus !== 'failed' && (
-                                  <button onClick={() => handleEditStart(exp)} className="p-1 text-zinc-400 hover:text-indigo-600">
+                                  <button onClick={() => handleEditStart(exp)} className="p-1 text-zinc-400 hover:text-navy dark:text-gold">
                                     <PencilLine className="h-3.5 w-3.5" />
                                   </button>
                                 )}

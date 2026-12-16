@@ -12,10 +12,6 @@ INSERT INTO auth.users (id, email) VALUES
 INSERT INTO public.vehicles (id, make, model, year, plate_number) VALUES
   ('dddddddd-0000-0000-0000-000000000001', 'Car', 'Open', 2024, 'UA-1'),
   ('dddddddd-0000-0000-0000-000000000002', 'Car', 'Finalized', 2024, 'UA-2');
-INSERT INTO public.partners (id, name) VALUES ('eeeeeeee-0000-0000-0000-000000000001', 'Partner');
-INSERT INTO public.vehicle_partners (vehicle_id, partner_id, percentage, effective_from) VALUES
-  ('dddddddd-0000-0000-0000-000000000001', 'eeeeeeee-0000-0000-0000-000000000001', 100, '2020-01-01'),
-  ('dddddddd-0000-0000-0000-000000000002', 'eeeeeeee-0000-0000-0000-000000000001', 100, '2020-01-01');
 INSERT INTO public.drivers (id, name, linked_auth_id, vehicle_id) VALUES
   ('ffffffff-0000-0000-0000-000000000001', 'Driver', '00000000-0000-0000-0000-0000000000d1', 'dddddddd-0000-0000-0000-000000000001');
 INSERT INTO public.driver_compensation (driver_id, vehicle_id, compensation_type, commission_percentage, pay_frequency, effective_from)
@@ -63,9 +59,8 @@ SELECT is((public._salary_compute('dddddddd-0000-0000-0000-000000000001', public
 SELECT is((SELECT sum((d ->> 'driver_pay_amount')::numeric) FROM jsonb_array_elements(
             public._salary_compute('dddddddd-0000-0000-0000-000000000001', public.app_today()) -> 'driver_pay') d), 500.00,
   'D5: driver commission is unaffected (50% of own net 1,000)');
-SELECT is((SELECT (s ->> 'share_amount')::numeric FROM jsonb_array_elements(
-            public._salary_compute('dddddddd-0000-0000-0000-000000000001', public.app_today()) -> 'shares') s), 400.00,
-  'D5: partner pool is reduced (1,000 - 500 driver pay - 100 charged)');
+SELECT is((public._salary_compute('dddddddd-0000-0000-0000-000000000001', public.app_today()) ->> 'company_net')::numeric, 400.00,
+  'D5: company net is reduced (1,000 - 500 driver pay - 100 charged)');
 
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000a","role":"authenticated","app_metadata":{"role":"admin"}}';

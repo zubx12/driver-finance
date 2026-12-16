@@ -1,8 +1,9 @@
 import type { DriverSettlement } from '@/lib/data/settlements';
+import { formatAmount } from '@/lib/format';
 
-const fmt = (n: number) => Number(n).toLocaleString('en-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmt = formatAmount;
 
-/** Signed amount: "+1,000.00" / "−1,000.00". */
+/** Signed amount: "+1,000" / "−1,000" / "0". */
 export const signed = (n: number) => `${n < 0 ? '−' : n > 0 ? '+' : ''}${fmt(Math.abs(n))}`;
 
 /** Who owes whom, in words, for a balance (+ driver owes the office). */
@@ -29,28 +30,28 @@ export function SettlementBreakdown({ s }: { s: DriverSettlement }) {
           <span className="text-zinc-600 dark:text-zinc-400">
             {l.label}{l.hint && <span className="block text-[11px] text-zinc-400">{l.hint}</span>}
           </span>
-          <span className={`font-mono tabular-nums ${l.value < 0 ? 'text-rose-600' : ''}`}>{signed(l.value)}</span>
+          <span className={`tabular-nums ${l.value < 0 ? 'text-rose-600' : ''}`}>{signed(l.value)}</span>
         </div>
       ))}
       <div className="flex justify-between gap-3 pt-2 mt-1 border-t border-zinc-200 dark:border-zinc-800 font-bold">
         <span>Closing balance</span>
-        <span className="font-mono tabular-nums">{signed(s.closing_balance)}</span>
+        <span className="tabular-nums">{signed(s.closing_balance)}</span>
       </div>
       {s.status === 'closed' && (
         <>
           <div className="flex justify-between gap-3 py-1 text-zinc-600 dark:text-zinc-400">
             <span>Paid at settlement{s.settle_method ? ` (${s.settle_method === 'bank_transfer' ? 'bank transfer' : 'cash'}${s.settle_reference ? `, ref ${s.settle_reference}` : ''})` : ''}</span>
-            <span className="font-mono tabular-nums">{fmt(s.settled_amount ?? 0)}</span>
+            <span className="tabular-nums">{fmt(s.settled_amount ?? 0)}</span>
           </div>
           {Number(s.written_off ?? 0) > 0 && (
             <div className="flex justify-between gap-3 py-1 text-zinc-600 dark:text-zinc-400">
               <span>Written off{s.write_off_reason ? ` (${s.write_off_reason})` : ''}</span>
-              <span className="font-mono tabular-nums">{fmt(s.written_off ?? 0)}</span>
+              <span className="tabular-nums">{fmt(s.written_off ?? 0)}</span>
             </div>
           )}
           <div className="flex justify-between gap-3 py-1 font-semibold">
             <span>Carried to next month</span>
-            <span className="font-mono tabular-nums">{signed(s.carried_forward ?? 0)}</span>
+            <span className="tabular-nums">{signed(s.carried_forward ?? 0)}</span>
           </div>
         </>
       )}

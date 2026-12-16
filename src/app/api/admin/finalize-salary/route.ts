@@ -4,7 +4,7 @@ import { getAppRole } from '@/lib/auth/roles';
 import { rpcErrorResponse } from '@/lib/supabase/rpc-error';
 
 /**
- * Finalize a draft payout and create partner settlements.
+ * Finalize a draft payout calculation.
  * finalize_salary runs as one locked transaction: it refuses stale drafts,
  * out-of-order months and repeat calls, so a double click is harmless.
  */

@@ -1,265 +1,495 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { Car, Plus, Settings, UserPlus, Loader2, User } from 'lucide-react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import {
+  Car,
+  ChevronLeft,
+  ChevronRight,
+  FileText,
+  Plus,
+  Search,
+  Settings,
+  X,
+} from 'lucide-react';
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
+import { formatSar } from '@/lib/format';
+import { useToast } from '@/components/ui/ToastProvider';
+import { readApiError } from '@/lib/http/apiError';
 
-interface VehiclePartner { id: string; percentage: number; partners: { name: string } | null; }
-interface VehicleDriver { id: string; name: string; username: string | null; }
-interface DriverCompensation { compensation_type: string; commission_percentage: number | null; fixed_salary_amount: number | null; }
+interface VehicleDriver {
+  id: string;
+  name: string;
+  username: string | null;
+}
+
+interface DriverCompensation {
+  compensation_type: string;
+  commission_percentage: number | null;
+  fixed_salary_amount: number | null;
+}
+
 interface Vehicle {
-  id: string; make: string; model: string; year: number; plate_number: string; status: string;
+  id: string;
+  make: string;
+  model: string;
+  year: number;
+  plate_number: string;
+  status: string;
   drivers: VehicleDriver[] | null;
-  vehicle_partners: VehiclePartner[];
   driver_compensation: DriverCompensation[];
 }
-interface DriverOption { id: string; name: string; username: string | null; }
+
+type VehicleFilter = 'all' | 'Active' | 'Unassigned' | 'Inactive';
+const VEHICLE_FILTERS: { key: VehicleFilter; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'Active', label: 'Active' },
+  { key: 'Unassigned', label: 'Unassigned' },
+  { key: 'Inactive', label: 'Inactive' },
+];
+
+const PAGE_LIMIT = 50;
 
 export default function AdminVehiclesPage() {
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-  const [allDrivers, setAllDrivers] = useState<DriverOption[]>([]);
-  const [driversLoaded, setDriversLoaded] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [assigningVehicle, setAssigningVehicle] = useState<string | null>(null);
-  
+  const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<VehicleFilter>('all');
+  const [page, setPage] = useState(1);
+  const [reloadTick, setReloadTick] = useState(0);
+  const queryKey = `${page}:${debouncedSearch}:${statusFilter}:${reloadTick}`;
+  const [listState, setListState] = useState<{
+    key: string;
+    vehicles: Vehicle[];
+    total: number;
+    totalPages: number;
+  }>({ key: '', vehicles: [], total: 0, totalPages: 1 });
+  const vehicles = listState.vehicles;
+  const total = listState.total;
+  const totalPages = listState.totalPages;
+  const loading = listState.key !== queryKey;
+
+  const toast = useToast();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
   const [make, setMake] = useState('');
   const [model, setModel] = useState('');
   const [year, setYear] = useState('');
   const [plateNumber, setPlateNumber] = useState('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
-  // Single API call — vehicles-list-full returns embedded drivers, partners, compensation
-  const loadVehicles = useCallback(async () => {
-    setLoading(true);
-    const res = await fetch('/api/admin/vehicles-list-full');
-    const data = await res.json();
-    if (Array.isArray(data)) setVehicles(data);
-    setLoading(false);
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.key === '/' &&
+        document.activeElement?.tagName !== 'INPUT' &&
+        document.activeElement?.tagName !== 'TEXTAREA' &&
+        document.activeElement?.tagName !== 'SELECT'
+      ) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  useEffect(() => { loadVehicles(); }, [loadVehicles]);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+      setPage(1);
+    }, 150);
+    return () => clearTimeout(t);
+  }, [search]);
 
-  // Lazy-load drivers list only when user needs to assign a driver
-  const ensureDriversLoaded = useCallback(async () => {
-    if (driversLoaded) return;
-    const res = await fetch('/api/admin/drivers-list-full?limit=100');
-    const json = await res.json();
-    setAllDrivers(json.data ?? json ?? []);
-    setDriversLoaded(true);
-  }, [driversLoaded]);
+  const loadVehicles = useCallback(() => {
+    setReloadTick((t) => t + 1);
+  }, []);
 
-  const assignDriver = async (vehicleId: string, driverId: string | null) => {
-    setAssigningVehicle(vehicleId);
-    await fetch('/api/admin/assign-driver', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ vehicle_id: vehicleId, driver_id: driverId || null }),
+  useEffect(() => {
+    let active = true;
+    const key = queryKey;
+    const params = new URLSearchParams({
+      paginated: '1',
+      page: String(page),
+      limit: String(PAGE_LIMIT),
     });
-    await loadVehicles();
-    setAssigningVehicle(null);
-  };
+    if (debouncedSearch) params.set('search', debouncedSearch);
+    if (statusFilter !== 'all') params.set('status', statusFilter);
+
+    fetch(`/api/admin/vehicles-list-full?${params.toString()}`)
+      .then((res) => res.json())
+      .then((json) => {
+        if (!active) return;
+        setListState({
+          key,
+          vehicles: Array.isArray(json.data) ? json.data : [],
+          total: json.total ?? 0,
+          totalPages: json.totalPages ?? 1,
+        });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [queryKey, page, debouncedSearch, statusFilter]);
 
   const handleSubmit = async () => {
-    if (!make || !model || !year || !plateNumber) {
-      alert('Please fill in all fields');
+    if (!make.trim() || !model.trim() || !year.trim() || !plateNumber.trim()) {
+      setCreateError('Please fill in Make, Model, Year, and Plate Number.');
       return;
     }
-    
+
     setIsSaving(true);
+    setCreateError(null);
     try {
       const res = await fetch('/api/admin/create-vehicle', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ make, model, year, plate_number: plateNumber })
+        body: JSON.stringify({
+          make: make.trim(),
+          model: model.trim(),
+          year: year.trim(),
+          plate_number: plateNumber.trim().toUpperCase(),
+        }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-      
+      if (!res.ok) {
+        throw new Error(await readApiError(res, 'Could not create vehicle.'));
+      }
+
+      toast.success(`Vehicle ${make.trim()} ${model.trim()} (${plateNumber.trim().toUpperCase()}) added`);
       setMake('');
       setModel('');
       setYear('');
       setPlateNumber('');
       setDialogOpen(false);
       loadVehicles();
-    } catch (err: any) {
-      alert(err.message);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not create vehicle.';
+      setCreateError(msg);
+      toast.error(msg);
     } finally {
       setIsSaving(false);
     }
   };
 
   return (
-    <div className="space-y-12 max-w-7xl mx-auto pb-12">
-      <section className="space-y-8">
-        <header className="flex items-center justify-between">
-          <div>
-            <h1 className="text-3xl font-bold tracking-tight">Vehicles & Partners</h1>
-            <p className="text-zinc-500 dark:text-zinc-400">
-              Manage company vehicles and ownership splits.
-            </p>
-          </div>
-          
-          <div className="flex gap-3">
-            <Link href="/admin/partners/add">
-              <Button variant="outline" className="h-9 px-4 py-2 rounded-xl border-zinc-200 shadow-sm font-medium">
-                <UserPlus className="h-4 w-4 mr-2" />
-                Add Partner
-              </Button>
-            </Link>
-            
-            <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-              <DialogTrigger className="inline-flex items-center justify-center gap-2 whitespace-nowrap text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 disabled:pointer-events-none disabled:opacity-50 bg-indigo-600 text-white shadow hover:bg-indigo-700 h-9 px-4 py-2 rounded-xl">
-                <Plus className="h-4 w-4" />
-                Add Vehicle
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>Add New Vehicle</DialogTitle>
-                  <DialogDescription>Create a new vehicle. You can assign partners and splits later.</DialogDescription>
-                </DialogHeader>
-                <div className="px-6 pb-2 space-y-4">
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium">Make</label>
-                      <input type="text" value={make} onChange={(e) => setMake(e.target.value)} className="w-full h-10 px-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-colors" placeholder="e.g. Toyota" />
-                    </div>
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium">Model</label>
-                      <input type="text" value={model} onChange={(e) => setModel(e.target.value)} className="w-full h-10 px-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-colors" placeholder="e.g. Camry" />
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium">Year</label>
-                      <input type="number" value={year} onChange={(e) => setYear(e.target.value)} className="w-full h-10 px-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-colors" placeholder="e.g. 2024" />
-                    </div>
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium">Plate Number</label>
-                      <input type="text" value={plateNumber} onChange={(e) => setPlateNumber(e.target.value)} className="w-full h-10 px-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-colors" placeholder="e.g. ABC 1234" />
-                    </div>
-                  </div>
-                </div>
-                <DialogFooter className="border-t border-zinc-100 dark:border-zinc-800">
-                  <DialogClose className="inline-flex items-center justify-center whitespace-nowrap text-sm font-medium transition-colors border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 shadow-sm hover:bg-zinc-100 dark:hover:bg-zinc-800 h-10 px-5 rounded-xl">
-                    Cancel
-                  </DialogClose>
-                  <button
-                    disabled={isSaving}
-                    onClick={handleSubmit}
-                    className="inline-flex items-center justify-center whitespace-nowrap text-sm font-medium transition-colors bg-indigo-600 text-white shadow hover:bg-indigo-700 h-10 px-5 rounded-xl disabled:opacity-50"
-                  >
-                    {isSaving ? 'Saving...' : 'Save Vehicle'}
-                  </button>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
-          </div>
-        </header>
-
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {loading && (
-            <div className="col-span-3 flex items-center justify-center py-16 text-zinc-400 gap-2">
-              <Loader2 className="h-5 w-5 animate-spin" />
-              Loading vehicles...
-            </div>
-          )}
-          {!loading && vehicles.length === 0 && (
-            <div className="col-span-3 text-center py-16 text-zinc-400 text-sm">
-              No vehicles yet. Add your first vehicle to get started.
-            </div>
-          )}
-          {vehicles.map((v) => (
-            <Card key={v.id} className="border-zinc-200 dark:border-zinc-800 rounded-2xl hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors">
-              <CardHeader className="pb-3 border-b border-zinc-100 dark:border-zinc-800">
-                <div className="flex justify-between items-start">
-                  <div className="flex items-center gap-3">
-                    <div className="bg-zinc-100 dark:bg-zinc-800 p-2.5 rounded-xl">
-                      <Car className="h-5 w-5 text-zinc-600 dark:text-zinc-400" />
-                    </div>
-                    <div>
-                      <CardTitle className="text-base font-bold">{v.make} {v.model}</CardTitle>
-                      <CardDescription className="font-mono text-xs mt-0.5">{v.plate_number}</CardDescription>
-                    </div>
-                  </div>
-                  <span className={`text-[10px] font-bold px-2 py-1 rounded-md border ${
-                    v.status?.toLowerCase() === 'active'
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-100 dark:bg-emerald-900/30 dark:text-emerald-400 dark:border-emerald-800/50'
-                      : 'bg-zinc-50 text-zinc-700 border-zinc-200 dark:bg-zinc-900/30 dark:text-zinc-400 dark:border-zinc-800/50'
-                  }`}>
-                    {v.status?.toLowerCase() === 'active' ? 'Active' : 'Inactive'}
-                  </span>
-                </div>
-              </CardHeader>
-                <CardContent className="p-0 flex flex-col bg-zinc-50 dark:bg-zinc-900/20 rounded-b-2xl">
-                {/* DRIVER ROW */}
-                <div className="px-4 py-3 border-b border-zinc-100 dark:border-zinc-800">
-                  <span className="text-[10px] uppercase font-bold text-zinc-400 tracking-wider mb-1.5 block">Assigned Driver</span>
-                  <select
-                    value={v.drivers?.[0]?.id || ''}
-                    disabled={assigningVehicle === v.id}
-                    onFocus={ensureDriversLoaded}
-                    onChange={(e) => assignDriver(v.id, e.target.value || null)}
-                    className="w-full h-9 px-3 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm font-medium text-zinc-800 dark:text-zinc-200 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all disabled:opacity-50 appearance-none cursor-pointer"
-                    style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")`, backgroundRepeat: 'no-repeat', backgroundPosition: 'right 10px center' }}
-                  >
-                    <option value="">— No Driver —</option>
-                    {allDrivers.map(d => (
-                      <option key={d.id} value={d.id}>{d.name}{d.username ? ` (@${d.username})` : ''}</option>
-                    ))}
-                  </select>
-
-                  {/* Commission / Salary info */}
-                  {(() => {
-                    const comp = v.driver_compensation?.[0];
-                    if (!comp) return <p className="text-[10px] text-zinc-400 mt-1.5">Pay: Not configured</p>;
-                    if (comp.compensation_type === 'commission') {
-                      return <p className="text-[10px] text-indigo-600 font-semibold mt-1.5">Commission: {comp.commission_percentage}%</p>;
-                    }
-                    return <p className="text-[10px] text-emerald-600 font-semibold mt-1.5">Fixed Salary: SAR {Number(comp.fixed_salary_amount).toLocaleString()}</p>;
-                  })()}
-                </div>
-
-                {/* PARTNERS ROW */}
-                <div className="px-4 py-3 flex items-center justify-between">
-                  <div className="flex flex-col">
-                    <span className="text-[10px] uppercase font-bold text-zinc-400 tracking-wider mb-1">Partners Equity Split</span>
-                    <div className="flex items-center gap-2 mt-0.5">
-                      {v.vehicle_partners && v.vehicle_partners.length > 0 ? (
-                        <div className="flex -space-x-2">
-                          {v.vehicle_partners.map((vp: VehiclePartner, idx: number) => {
-                            const colors = ['bg-indigo-100 text-indigo-700 border-indigo-200', 'bg-rose-100 text-rose-700 border-rose-200', 'bg-amber-100 text-amber-700 border-amber-200'];
-                            const color = colors[idx % colors.length];
-                            const initial = vp.partners?.name ? vp.partners.name.substring(0, 2).toUpperCase() : 'P';
-                            return (
-                              <div key={vp.id} title={`${vp.partners?.name} (${vp.percentage}%)`} className={`h-7 w-7 rounded-full border-2 border-white dark:border-zinc-950 flex items-center justify-center text-[10px] font-bold ${color} dark:bg-opacity-20`}>
-                                {initial}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        <span className="text-xs text-zinc-400 font-medium bg-white dark:bg-zinc-950 px-2 py-1 rounded-md border border-zinc-200 dark:border-zinc-800 w-max">Not Setup</span>
-                      )}
-                    </div>
-                  </div>
-                  <Link href={`/admin/vehicles/${v.id}/setup`}>
-                    <Button variant="outline" size="sm" className="h-8 rounded-lg text-xs mt-4">
-                      <Settings className="h-3.5 w-3.5 mr-1.5" />
-                      Manage Setup
-                    </Button>
-                  </Link>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+    <div className="space-y-6 max-w-7xl mx-auto">
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">Vehicles</h1>
+          <p className="text-zinc-500 dark:text-zinc-400">
+            Manage company vehicles, driver assignments, and pay terms. · {total} total
+          </p>
         </div>
-      </section>
 
+        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+          <DialogTrigger className="inline-flex items-center justify-center gap-2 whitespace-nowrap text-sm font-medium focus-visible:outline-none focus-visible:ring-1 disabled:pointer-events-none disabled:opacity-50 bg-navy text-white shadow-sm hover:bg-navy-deep h-10 px-4 py-2 rounded-xl cursor-pointer">
+            <Plus className="h-5 w-5" strokeWidth={1.75} />
+            Add Vehicle
+          </DialogTrigger>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Add New Vehicle</DialogTitle>
+              <DialogDescription>
+                Create a new vehicle. You can assign a driver and pay terms later.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="px-6 pb-2 space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Make</label>
+                  <input
+                    type="text"
+                    value={make}
+                    onChange={(e) => setMake(e.target.value)}
+                    className="w-full h-10 px-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm focus:outline-none focus:ring-2 focus:ring-navy/20 focus:border-navy"
+                    placeholder="e.g. Toyota"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Model</label>
+                  <input
+                    type="text"
+                    value={model}
+                    onChange={(e) => setModel(e.target.value)}
+                    className="w-full h-10 px-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm focus:outline-none focus:ring-2 focus:ring-navy/20 focus:border-navy"
+                    placeholder="e.g. Hiace"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Year</label>
+                  <input
+                    type="number"
+                    value={year}
+                    onChange={(e) => setYear(e.target.value)}
+                    className="w-full h-10 px-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm focus:outline-none focus:ring-2 focus:ring-navy/20 focus:border-navy"
+                    placeholder="e.g. 2024"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Plate Number</label>
+                  <input
+                    type="text"
+                    value={plateNumber}
+                    onChange={(e) => setPlateNumber(e.target.value)}
+                    className="w-full h-10 px-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm focus:outline-none focus:ring-2 focus:ring-navy/20 focus:border-navy"
+                    placeholder="e.g. ABC 1234"
+                  />
+                </div>
+              </div>
+              {createError && (
+                <p role="alert" className="text-xs text-red-600 font-medium">
+                  {createError}
+                </p>
+              )}
+            </div>
+            <DialogFooter className="border-t border-zinc-100 dark:border-zinc-800">
+              <DialogClose className="inline-flex items-center justify-center whitespace-nowrap text-sm font-medium border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 shadow-sm hover:bg-zinc-100 dark:hover:bg-zinc-800 h-10 px-5 rounded-xl">
+                Cancel
+              </DialogClose>
+              <button
+                disabled={isSaving}
+                onClick={handleSubmit}
+                className="inline-flex items-center justify-center whitespace-nowrap text-sm font-medium bg-navy text-white shadow-sm hover:bg-navy-deep h-10 px-5 rounded-xl disabled:opacity-50"
+              >
+                {isSaving ? 'Saving...' : 'Save Vehicle'}
+              </button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </header>
+
+      <Card className="border-zinc-200 dark:border-zinc-800">
+        <CardHeader className="py-4 px-5 border-b border-line">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative w-full sm:w-80">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-400" />
+              <Input
+                ref={searchInputRef}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search plate, make, model, or driver… (/)"
+                className="pl-9 pr-8 bg-zinc-50 dark:bg-zinc-900/50"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-1" role="group" aria-label="Vehicle filter">
+              {VEHICLE_FILTERS.map((f) => (
+                <button
+                  key={f.key}
+                  type="button"
+                  aria-pressed={statusFilter === f.key}
+                  onClick={() => {
+                    if (f.key !== statusFilter) {
+                      setStatusFilter(f.key);
+                      setPage(1);
+                    }
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium ${
+                    statusFilter === f.key
+                      ? 'bg-navy text-white'
+                      : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </CardHeader>
+
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="text-xs text-zinc-500 uppercase bg-zinc-50 dark:bg-zinc-900/50 dark:text-zinc-400">
+                <tr>
+                  <th className="px-5 py-3.5 font-medium">Vehicle</th>
+                  <th className="px-5 py-3.5 font-medium">Plate</th>
+                  <th className="px-5 py-3.5 font-medium">Assigned Driver</th>
+                  <th className="px-5 py-3.5 font-medium">Pay Terms</th>
+                  <th className="px-5 py-3.5 font-medium">Status</th>
+                  <th className="px-5 py-3.5 font-medium text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody
+                className={`divide-y divide-zinc-200 dark:divide-zinc-800 ${
+                  loading && vehicles.length > 0 ? 'opacity-60 pointer-events-none' : ''
+                }`}
+              >
+                {loading && vehicles.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-5 py-10 text-center text-zinc-400 text-sm">
+                      Loading vehicles...
+                    </td>
+                  </tr>
+                )}
+                {!loading && vehicles.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-5 py-10 text-center text-zinc-400 text-sm">
+                      {debouncedSearch
+                        ? 'No vehicles match your search.'
+                        : 'No vehicles found in this view.'}
+                    </td>
+                  </tr>
+                )}
+                {vehicles.map((v) => {
+                  const comp = v.driver_compensation?.[0];
+                  const active = v.status?.toLowerCase() === 'active';
+                  const currentDriver = v.drivers?.[0] ?? null;
+
+                  return (
+                    <tr
+                      key={v.id}
+                      className="hover:bg-zinc-50/60 dark:hover:bg-zinc-900/30 transition-colors"
+                    >
+                      <td className="px-5 py-3.5 font-medium">
+                        <div className="flex items-center gap-2.5">
+                          <div className="h-8 w-8 rounded-lg bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center shrink-0">
+                            <Car className="h-4 w-4 text-navy dark:text-gold" />
+                          </div>
+                          <div>
+                            <Link
+                              href={`/admin/vehicles/${v.id}`}
+                              className="font-semibold text-navy dark:text-gold hover:underline"
+                            >
+                              {v.make} {v.model}
+                            </Link>
+                            <span className="ml-2 text-xs text-zinc-400 tabular-nums">
+                              {v.year}
+                            </span>
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="px-5 py-3.5 whitespace-nowrap font-semibold text-ink tabular-nums">
+                        {v.plate_number}
+                      </td>
+
+                      <td className="px-5 py-3.5 whitespace-nowrap">
+                        {currentDriver ? (
+                          <Link
+                            href={`/admin/drivers/${currentDriver.id}`}
+                            className="font-medium text-ink hover:text-navy dark:hover:text-gold hover:underline"
+                          >
+                            {currentDriver.name}
+                            {currentDriver.username && (
+                              <span className="ml-1.5 text-xs text-zinc-400 font-normal">
+                                @{currentDriver.username}
+                              </span>
+                            )}
+                          </Link>
+                        ) : (
+                          <span className="text-zinc-400 italic text-xs">Unassigned</span>
+                        )}
+                      </td>
+
+                      <td className="px-5 py-3.5 whitespace-nowrap text-xs">
+                        {!comp ? (
+                          <span className="text-zinc-400 italic">Not configured</span>
+                        ) : comp.compensation_type === 'commission' ? (
+                          <span className="font-semibold text-navy dark:text-gold">
+                            {comp.commission_percentage}% Commission
+                          </span>
+                        ) : (
+                          <span className="font-semibold text-emerald-600">
+                            {formatSar(comp.fixed_salary_amount)} / mo
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="px-5 py-3.5 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                            active
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400'
+                              : 'bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-400'
+                          }`}
+                        >
+                          {active ? 'Active' : 'Inactive'}
+                        </span>
+                      </td>
+
+                      <td className="px-5 py-3.5 whitespace-nowrap text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <Link href={`/admin/vehicles/${v.id}`}>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-8 text-xs gap-1.5 text-navy dark:text-gold hover:bg-slate-100 dark:hover:bg-slate-800"
+                            >
+                              <FileText className="h-3.5 w-3.5" />
+                              Records
+                            </Button>
+                          </Link>
+                          <Link href={`/admin/vehicles/${v.id}/setup`}>
+                            <Button variant="outline" size="sm" className="h-8 rounded-lg text-xs gap-1.5">
+                              <Settings className="h-3.5 w-3.5" />
+                              Setup
+                            </Button>
+                          </Link>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between border-t border-zinc-200 dark:border-zinc-800 px-5 py-4">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="gap-1.5"
+              >
+                <ChevronLeft className="h-4 w-4" />
+                Previous
+              </Button>
+              <span className="text-sm text-zinc-500 dark:text-zinc-400">
+                Page {page} of {totalPages} · {total} vehicles
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="gap-1.5"
+              >
+                Next
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }
-

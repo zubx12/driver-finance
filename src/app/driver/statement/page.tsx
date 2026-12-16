@@ -42,7 +42,7 @@ export default function DriverStatementPage() {
         <div className="flex items-center gap-2 print:hidden">
           {[previousMonth(), currentMonth()].map(m => (
             <button key={m} onClick={() => setMonth(m)}
-              className={`text-sm px-3 py-1.5 rounded-lg border ${m === month ? 'bg-indigo-600 text-white border-indigo-600' : 'border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400'}`}>
+              className={`text-sm px-3 py-1.5 rounded-lg border ${m === month ? 'bg-navy text-white border-navy' : 'border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400'}`}>
               {monthLabel(m)}
             </button>
           ))}

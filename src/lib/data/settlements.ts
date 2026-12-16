@@ -102,3 +102,47 @@ export async function reopenSettlement(driverId: string, month: string, reason: 
   });
   if (error) throw new Error(error.message);
 }
+
+export async function recordAdminHandover(args: {
+  driverId: string;
+  amount: number;
+  handoverDate: string;
+  method: 'cash' | 'bank_transfer';
+  reference?: string;
+  notes?: string;
+}): Promise<string> {
+  const { data, error } = await createClient().rpc('admin_record_handover', {
+    p_driver_id: args.driverId,
+    p_amount: args.amount,
+    p_handover_date: args.handoverDate,
+    p_method: args.method,
+    p_reference: args.reference || null,
+    p_notes: args.notes || null,
+  });
+  if (error) throw new Error(error.message);
+  return data as string;
+}
+
+export async function quickSettleDriverMonth(args: {
+  driverId: string;
+  month: string;
+  settledAmount: number;
+  method: 'cash' | 'bank_transfer' | null;
+  reference?: string;
+  note?: string;
+  writeOff?: number;
+  writeOffReason?: string;
+}): Promise<DriverSettlement> {
+  const { data, error } = await createClient().rpc('admin_quick_settle_driver_month', {
+    p_driver_id: args.driverId,
+    p_month: `${args.month}-01`,
+    p_settled_amount: args.settledAmount,
+    p_method: args.method,
+    p_reference: args.reference || null,
+    p_note: args.note || null,
+    p_write_off: args.writeOff ?? 0,
+    p_write_off_reason: args.writeOffReason || null,
+  });
+  if (error) throw new Error(error.message);
+  return data as DriverSettlement;
+}

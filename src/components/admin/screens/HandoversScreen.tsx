@@ -8,6 +8,7 @@ import { AlertCircle, CheckCircle2, XCircle, Plus } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { refreshAdminCounts } from '@/lib/data/adminCounts';
 import { riyadhToday } from '@/lib/dates';
+import { formatAmount } from '@/lib/format';
 
 // Drivers submit cash handovers from the app; the office confirms them, or
 // disputes them with a reason. Only confirmed handovers reduce a driver's cash
@@ -38,7 +39,7 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: 'confirmed', label: 'Confirmed' },
   { key: 'all', label: 'All' },
 ];
-const fmt = (n: number) => Number(n).toLocaleString('en-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmt = formatAmount;
 
 async function fetchHandovers(filter: Filter): Promise<{ rows?: HandoverRow[]; error?: string }> {
   let q = createClient()
@@ -147,7 +148,7 @@ export default function AdminHandoversPage() {
       </header>
 
       {showForm && (
-        <Card className="border-indigo-200 dark:border-indigo-900/50 rounded-xl">
+        <Card className="border-slate-200 dark:border-slate-800 rounded-xl">
           <CardContent className="p-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5 items-end">
             <label className="text-xs font-semibold text-zinc-500 space-y-1 lg:col-span-2">
               <span>Driver</span>
@@ -177,7 +178,7 @@ export default function AdminHandoversPage() {
               <span>Reference (optional)</span>
               <Input value={form.reference} onChange={e => setForm(f => ({ ...f, reference: e.target.value }))} className="h-9" />
             </label>
-            <Button disabled={busy === 'new'} onClick={recordHandover} className="h-9 bg-indigo-600 hover:bg-indigo-700 text-white">
+            <Button disabled={busy === 'new'} onClick={recordHandover} className="h-9 bg-navy hover:bg-navy-deep text-white">
               {busy === 'new' ? 'Saving…' : 'Save'}
             </Button>
           </CardContent>
@@ -228,7 +229,7 @@ export default function AdminHandoversPage() {
                     <div className="text-xs text-zinc-500 mt-1">
                       {row.handover_date}{row.handed_to ? ` · to ${row.handed_to}` : ''}{row.reference ? ` · ref ${row.reference}` : ''}{row.notes ? ` · ${row.notes}` : ''}
                     </div>
-                    {row.admin_note && <div className="text-xs mt-1 text-indigo-600 dark:text-indigo-400">Office: {row.admin_note}</div>}
+                    {row.admin_note && <div className="text-xs mt-1 text-navy dark:text-gold">Office: {row.admin_note}</div>}
                   </div>
                   {row.status === 'confirmed' ? (
                     <span className="text-xs font-semibold text-emerald-600 flex items-center gap-1"><CheckCircle2 className="h-3.5 w-3.5" />Confirmed</span>

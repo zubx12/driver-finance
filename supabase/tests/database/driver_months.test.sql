@@ -9,9 +9,6 @@ INSERT INTO auth.users (id, email) VALUES
   ('00000000-0000-0000-0000-0000000000d1', 'd1@test.local');
 INSERT INTO public.vehicles (id, make, model, year, plate_number) VALUES
   ('c8800000-0000-0000-0000-000000000001', 'Car', 'Months', 2024, 'MON-1');
-INSERT INTO public.partners (id, name) VALUES ('c8810000-0000-0000-0000-000000000001', 'Months Partner');
-INSERT INTO public.vehicle_partners (vehicle_id, partner_id, percentage, effective_from) VALUES
-  ('c8800000-0000-0000-0000-000000000001', 'c8810000-0000-0000-0000-000000000001', 100, '2026-01-01');
 INSERT INTO public.drivers (id, name, linked_auth_id) VALUES
   ('c8820000-0000-0000-0000-000000000001', 'Months Driver', '00000000-0000-0000-0000-0000000000d1');
 INSERT INTO public.driver_compensation

@@ -122,7 +122,7 @@ function ReportsPage() {
           <div className="flex rounded-lg border border-zinc-300 dark:border-zinc-700 overflow-hidden h-9">
             {(['vehicle', 'driver'] as Kind[]).map(k => (
               <button key={k} onClick={() => switchKind(k)}
-                className={`px-3 text-sm ${kind === k ? 'bg-indigo-600 text-white' : 'text-zinc-600 dark:text-zinc-300'}`}>
+                className={`px-3 text-sm ${kind === k ? 'bg-navy text-white' : 'text-zinc-600 dark:text-zinc-300'}`}>
                 {k === 'vehicle' ? 'Vehicle report' : 'Driver statement'}
               </button>
             ))}
@@ -141,7 +141,7 @@ function ReportsPage() {
           </label>
           <div className="flex gap-2 ml-auto">
             <Button variant="outline" disabled={!shown} onClick={exportCsv} className="h-9 gap-2"><Download className="h-4 w-4" />CSV</Button>
-            <Button disabled={!shown} onClick={() => window.print()} className="h-9 gap-2 bg-indigo-600 hover:bg-indigo-700 text-white">
+            <Button disabled={!shown} onClick={() => window.print()} className="h-9 gap-2 bg-navy hover:bg-navy-deep text-white">
               <Printer className="h-4 w-4" />Print / PDF
             </Button>
           </div>

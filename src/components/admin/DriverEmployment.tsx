@@ -119,7 +119,7 @@ export function DriverEmployment({ driverId, status, onChanged }: {
           </span>
           {!cur.last_working_day && (
             <button onClick={() => { setDate(cur.joined_on); setEditing(true); setError(null); }}
-              className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:underline" aria-label="Correct the joining date">
+              className="inline-flex items-center gap-1 text-xs text-navy dark:text-gold hover:underline" aria-label="Correct the joining date">
               <Pencil className="h-3 w-3" />Edit
             </button>
           )}
@@ -129,7 +129,7 @@ export function DriverEmployment({ driverId, status, onChanged }: {
         <div className="flex items-center gap-2 flex-wrap">
           <span>Joining date</span>
           <Input type="date" max={riyadhToday()} value={date} onChange={e => setDate(e.target.value)} className="h-8 w-40" />
-          <Button size="sm" disabled={busy || !date} onClick={save} className="h-8 text-xs bg-indigo-600 hover:bg-indigo-700 text-white">
+          <Button size="sm" disabled={busy || !date} onClick={save} className="h-8 text-xs bg-navy hover:bg-navy-deep text-white">
             {busy ? 'Saving…' : 'Save'}
           </Button>
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setEditing(false); setError(null); }} className="h-8 text-xs">Cancel</Button>
@@ -186,7 +186,7 @@ export function DriverEmployment({ driverId, status, onChanged }: {
       )}
       {status === 'Left' && !rejoining && (
         <button onClick={() => { setRejoining(true); setError(null); }}
-          className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:underline">
+          className="inline-flex items-center gap-1 text-xs text-navy dark:text-gold hover:underline">
           <RotateCcw className="h-3 w-3" />Rejoin…
         </button>
       )}
@@ -203,7 +203,7 @@ export function DriverEmployment({ driverId, status, onChanged }: {
             Assign a vehicle and pay terms afterwards, as for a new driver.
           </p>
           <div className="flex gap-2">
-            <Button size="sm" disabled={busy || !rejoinDate} onClick={rejoin} className="h-8 text-xs bg-indigo-600 hover:bg-indigo-700 text-white">
+            <Button size="sm" disabled={busy || !rejoinDate} onClick={rejoin} className="h-8 text-xs bg-navy hover:bg-navy-deep text-white">
               {busy ? 'Saving…' : 'Rejoin'}
             </Button>
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => setRejoining(false)} className="h-8 text-xs">Cancel</Button>

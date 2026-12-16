@@ -1,14 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { ChevronLeft, Car, Percent, DollarSign, Gift, LogOut } from 'lucide-react';
+import { ChevronLeft, Car, Percent, DollarSign, Gift, LogOut, IdCard, Phone, FileCheck2 } from 'lucide-react';
 import { useDriver } from '@/contexts/DriverContext';
 import { createClient } from '@/lib/supabase/client';
 import { db } from '@/lib/db/dexie';
-import { PortalSwitch } from '@/components/PortalSwitch';
+import { formatSar } from '@/lib/format';
 
 export default function DriverProfilePage() {
-  const { driverId, driverName, username, status, vehicleMake, vehicleModel, vehiclePlate, vehicleId, payType, commissionRate, fixedSalary, bonusRate, loading } = useDriver();
+  const { driverId, driverName, username, phone, iqamaNumber, agreementAcceptedAt, status, vehicleMake, vehicleModel, vehiclePlate, vehicleId, payType, commissionRate, fixedSalary, bonusRate, loading } = useDriver();
 
   // Entries that are not on the server yet are never deleted at sign-out. They
   // stay on this phone tagged with this driver and upload at their next sign-in.
@@ -44,7 +44,7 @@ export default function DriverProfilePage() {
       await db.delete();
       await db.open();
     }
-    window.location.href = '/login';
+    window.location.href = '/login/driver';
   };
 
   const initials = driverName ? driverName.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase() : '?';
@@ -63,12 +63,12 @@ export default function DriverProfilePage() {
       <div className="p-4 space-y-4 max-w-md mx-auto">
         {/* Identity Card */}
         <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 p-5 flex items-center gap-4">
-          <div className="h-14 w-14 rounded-full bg-indigo-100 dark:bg-indigo-900/40 flex items-center justify-center text-indigo-700 dark:text-indigo-300 text-xl font-bold shrink-0">
+          <div className="h-14 w-14 rounded-full bg-navy/10 dark:bg-slate-800 flex items-center justify-center text-navy dark:text-gold text-xl font-bold shrink-0">
             {initials}
           </div>
           <div className="flex-1 min-w-0">
             <h2 className="text-xl font-bold text-zinc-900 dark:text-zinc-100 truncate">{driverName || 'Driver'}</h2>
-            <p className="text-sm text-zinc-500 font-mono">@{username}</p>
+            <p className="text-sm text-zinc-500">@{username}</p>
             <span className={`inline-flex items-center gap-1 mt-1 text-xs font-semibold px-2 py-0.5 rounded-full ${status === 'Active' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' : 'bg-zinc-100 text-zinc-500'}`}>
               <span className="h-1.5 w-1.5 rounded-full bg-current" />{status}
             </span>
@@ -78,11 +78,46 @@ export default function DriverProfilePage() {
         {/* Operational Info */}
         <p className="text-xs font-semibold text-zinc-400 uppercase tracking-wider px-1">Operational Information</p>
 
+        {/* Identity & Agreement */}
+        <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 divide-y divide-zinc-100 dark:divide-zinc-800">
+          <div className="flex items-center gap-3 p-4">
+            <div className="h-9 w-9 rounded-xl bg-slate-50 dark:bg-slate-800 flex items-center justify-center shrink-0">
+              <IdCard className="h-4 w-4 text-navy dark:text-gold" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-xs text-zinc-500 font-medium">Iqama ID</p>
+              <p className="font-semibold font-mono text-zinc-900 dark:text-zinc-100">{iqamaNumber || 'Not added'}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3 p-4">
+            <div className="h-9 w-9 rounded-xl bg-slate-50 dark:bg-slate-800 flex items-center justify-center shrink-0">
+              <Phone className="h-4 w-4 text-navy dark:text-gold" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-xs text-zinc-500 font-medium">Phone Number</p>
+              <p className="font-semibold text-zinc-900 dark:text-zinc-100">{phone || 'Not added'}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3 p-4">
+            <div className="h-9 w-9 rounded-xl bg-emerald-50 dark:bg-emerald-900/30 flex items-center justify-center shrink-0">
+              <FileCheck2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-xs text-zinc-500 font-medium">Work Agreement</p>
+              <p className="font-semibold text-zinc-900 dark:text-zinc-100">
+                {agreementAcceptedAt
+                  ? `Accepted on ${new Date(agreementAcceptedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Riyadh' })}`
+                  : 'Accepted'}
+              </p>
+            </div>
+          </div>
+        </div>
+
         {/* Vehicle */}
         <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 divide-y divide-zinc-100 dark:divide-zinc-800">
           <div className="flex items-center gap-3 p-4">
-            <div className="h-9 w-9 rounded-xl bg-indigo-50 dark:bg-indigo-900/30 flex items-center justify-center shrink-0">
-              <Car className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+            <div className="h-9 w-9 rounded-xl bg-slate-50 dark:bg-slate-800 flex items-center justify-center shrink-0">
+              <Car className="h-4 w-4 text-navy dark:text-gold" />
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-xs text-zinc-500 font-medium">My Vehicle</p>
@@ -115,7 +150,7 @@ export default function DriverProfilePage() {
                 </div>
                 <div className="flex-1">
                   <p className="text-xs text-zinc-500 font-medium">Fixed Salary</p>
-                  <p className="font-semibold text-zinc-900 dark:text-zinc-100">SAR {(fixedSalary ?? 0).toLocaleString('en-SA')} / month</p>
+                  <p className="font-semibold text-zinc-900 dark:text-zinc-100">{formatSar(fixedSalary ?? 0)} / month</p>
                 </div>
               </div>
               {bonusRate > 0 && (
@@ -145,14 +180,10 @@ export default function DriverProfilePage() {
           )}
         </div>
 
-        <div className="mt-8">
-          <PortalSwitch to="partner" />
-        </div>
-
         {/* Logout Button */}
         <button
           onClick={handleLogout}
-          className="w-full flex items-center justify-between p-4 bg-white dark:bg-zinc-900 border border-rose-200 dark:border-rose-900/50 rounded-2xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/20 transition-colors mt-3"
+          className="w-full flex items-center justify-between p-4 bg-white dark:bg-zinc-900 border border-rose-200 dark:border-rose-900/50 rounded-2xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/20 transition-colors mt-8"
         >
           <div className="flex items-center gap-3">
             <LogOut className="h-4 w-4" />

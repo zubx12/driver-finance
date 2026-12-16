@@ -190,7 +190,7 @@ export function buildDriverMonthReport(input: DriverMonthReportInput): DriverMon
       columns: ['Date', 'Vehicle / type', 'Category', 'Description', 'Paid by', 'Receipt', 'Amount (SAR)'], money: [6],
       rows: [...expenses].sort((a, b) => a.expense_date.localeCompare(b.expense_date)).map(e => [
         fmtDate(e.expense_date), e.allocation === 'Vehicle' ? (e.vehicles?.plate_number ?? 'Vehicle') : `${e.allocation} expense`,
-        e.category, e.description ?? '', PAID_BY[e.paid_by] ?? e.paid_by, e.receipt_image_url ? 'Yes' : 'No', r2(Number(e.amount)),
+        e.category, e.description ?? '', PAID_BY[e.paid_by] ?? e.paid_by, e.receipt_image_url && !e.receipt_image_url.endsWith('/admin-entry') ? 'Yes' : 'No', r2(Number(e.amount)),
       ]),
       total: ['Total', '', '', '', '', '', summary.expensesTotal],
     },

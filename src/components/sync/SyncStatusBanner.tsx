@@ -47,8 +47,8 @@ export function SyncStatusBanner() {
   // ── Syncing in progress ────────────────────────────────────────────────────
   if (isSyncing) {
     return (
-      <div className="fixed top-0 left-0 right-0 z-50 flex items-center justify-center gap-2 bg-indigo-600 text-white text-xs font-semibold py-1.5 animate-pulse">
-        <Loader2 className="h-3 w-3 animate-spin" />
+      <div className="fixed top-0 left-0 right-0 z-50 flex items-center justify-center gap-2 bg-navy text-white text-xs font-semibold py-1.5">
+        <Loader2 className="h-4 w-4 animate-spin text-gold" />
         Syncing {pendingCount > 0 ? `${pendingCount} record${pendingCount > 1 ? 's' : ''}` : 'data'}…
       </div>
     );

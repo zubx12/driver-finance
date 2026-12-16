@@ -33,10 +33,10 @@ export function TabHub({ tabs, label }: { tabs: HubTab[]; label: string }) {
         <div className="flex gap-1 overflow-x-auto border-b border-zinc-200 dark:border-zinc-800">
           {tabs.map(t => (
             <button key={t.key} onClick={() => select(t.key)} aria-current={t.key === active.key ? 'page' : undefined}
-              className={`whitespace-nowrap px-4 py-2.5 text-sm font-semibold border-b-2 -mb-px transition-colors ${
+              className={`whitespace-nowrap px-4 py-2.5 text-sm font-semibold border-b-2 -mb-px ${
                 t.key === active.key
-                  ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
-                  : 'border-transparent text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+                  ? 'border-gold text-navy dark:text-gold'
+                  : 'border-transparent text-slate-500 hover:text-navy dark:hover:text-slate-200'
               }`}>
               {t.label}
               {t.count ? (

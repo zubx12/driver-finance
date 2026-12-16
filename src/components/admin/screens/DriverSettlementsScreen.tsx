@@ -10,6 +10,7 @@ import {
   type DriverSettlement,
 } from '@/lib/data/settlements';
 import { SettlementBreakdown, balanceWords } from '@/components/SettlementBreakdown';
+import { formatAmount, formatSar } from '@/lib/format';
 
 // Each driver is cleared with the office once a month (owner decisions M2/M4):
 // the driver keeps their pay from the cash in hand, hands over the rest, or the
@@ -21,7 +22,7 @@ interface CloseForm {
   writeOff: string; writeOffReason: string;
 }
 const emptyForm = (s: DriverSettlement): CloseForm => ({
-  amount: Math.abs(s.closing_balance).toFixed(2), method: 'cash', reference: '', note: '', writeOff: '', writeOffReason: '',
+  amount: String(Math.round(Math.abs(s.closing_balance) * 100) / 100), method: 'cash', reference: '', note: '', writeOff: '', writeOffReason: '',
 });
 
 export default function AdminDriverSettlementsPage() {
@@ -64,7 +65,7 @@ export default function AdminDriverSettlementsPage() {
     const writeOff = s.driver_status === 'Leaving' ? Number(f.writeOff || 0) : 0;
     if (!Number.isFinite(amount) || !Number.isFinite(writeOff) || amount < 0 || writeOff < 0
         || amount + writeOff > Math.abs(s.closing_balance) + 0.001) {
-      setError(`The amount paid now plus any write-off must be between 0 and ${Math.abs(s.closing_balance).toFixed(2)}.`);
+      setError(`The amount paid now plus any write-off must be between 0 and ${formatAmount(Math.abs(s.closing_balance))}.`);
       return;
     }
     if (writeOff > 0 && !f.writeOffReason.trim()) {
@@ -79,7 +80,7 @@ export default function AdminDriverSettlementsPage() {
         writeOff, writeOffReason: f.writeOffReason,
       });
       const carried = s.closing_balance - Math.sign(s.closing_balance) * (amount + writeOff);
-      setNotice(`${s.driver_name ?? 'Driver'}: ${monthLabel(month)} settled${carried !== 0 ? `, SAR ${Math.abs(carried).toFixed(2)} carried to next month` : ''}.`);
+      setNotice(`${s.driver_name ?? 'Driver'}: ${monthLabel(month)} settled${carried !== 0 ? `, ${formatSar(Math.abs(carried))} carried to next month` : ''}.`);
       await load(month);
     } catch (e) {
       setError((e as Error).message);
@@ -139,7 +140,7 @@ export default function AdminDriverSettlementsPage() {
         <>
           <div className="text-sm text-zinc-500">
             {monthLabel(month)} · {rows.length - open.length} of {rows.length} settled
-            {open.length > 0 && ` · open: drivers owe SAR ${owedToOffice.toFixed(2)}, office owes SAR ${owedToDrivers.toFixed(2)}`}
+            {open.length > 0 && ` · open: drivers owe ${formatSar(owedToOffice)}, office owes ${formatSar(owedToDrivers)}`}
           </div>
           <div className="grid gap-4 md:grid-cols-2">
             {rows.map(s => {
@@ -198,7 +199,7 @@ export default function AdminDriverSettlementsPage() {
                           </div>
                         )}
                         <Button size="sm" disabled={busy === s.driver_id} onClick={() => close(s)}
-                          className="w-full h-8 text-xs bg-indigo-600 hover:bg-indigo-700 text-white">
+                          className="w-full h-8 text-xs bg-navy hover:bg-navy-deep text-white">
                           {busy === s.driver_id ? 'Saving…' : `Settle ${monthLabel(month)}`}
                         </Button>
                       </div>

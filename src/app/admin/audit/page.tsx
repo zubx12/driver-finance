@@ -98,7 +98,7 @@ function AuditLog() {
                 const v = e.target.value.trim();
                 if (v === '' || /^[0-9a-f-]{36}$/i.test(v)) update({ record: v });
               }}
-              className="h-9 font-mono text-xs" />
+              className="h-9 text-xs" />
           </label>
         </CardContent>
       </Card>

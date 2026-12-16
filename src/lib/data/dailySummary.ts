@@ -68,7 +68,7 @@ export async function getDriverDaySummary(
 // Totals are computed in the database (get_period_financials /
 // get_daily_totals, migration 20261004000003). Summing rows in the browser
 // was capped at 1,000 rows by the API. The caller's row-level security still
-// applies: admins see every vehicle, partners only their ownership dates.
+// applies: admins see every vehicle, drivers only their own summaries.
 
 interface PeriodFinancialsRow {
   vehicle_id: string;

@@ -5,6 +5,7 @@ import { useDriver } from '@/contexts/DriverContext';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area } from 'recharts';
 import { useMyExpenses, useMyRides } from '@/lib/db/use-my-entries';
+import { formatAmount } from '@/lib/format';
 
 export default function DriverSummaryPage() {
   const { commissionRate, payType, loading } = useDriver();
@@ -36,7 +37,7 @@ export default function DriverSummaryPage() {
     return acc;
   }, {} as Record<string, number>);
 
-  const fmt = (n: number) => n.toLocaleString('en-SA', { minimumFractionDigits: 2 });
+  const fmt = formatAmount;
 
   return (
     <div className="p-4 space-y-6 pb-24">
@@ -57,9 +58,9 @@ export default function DriverSummaryPage() {
           <CardContent className="p-3 pt-0"><div className="text-lg font-bold text-rose-700 dark:text-rose-300">SAR {fmt(totalExpenses)}</div></CardContent>
         </Card>
 
-        <Card className="col-span-2 border-indigo-100 bg-indigo-50 dark:bg-indigo-950/30 dark:border-indigo-900/50">
-          <CardHeader className="p-4 pb-2"><CardTitle className="text-sm font-medium text-indigo-900 dark:text-indigo-100">Net Revenue</CardTitle></CardHeader>
-          <CardContent className="p-4 pt-0"><div className="text-2xl font-extrabold text-indigo-700 dark:text-indigo-400">SAR {fmt(netRevenue)}</div></CardContent>
+        <Card className="col-span-2 border-line bg-slate-50 dark:bg-slate-900 dark:border-slate-800">
+          <CardHeader className="p-4 pb-2"><CardTitle className="text-sm font-medium text-navy dark:text-white">Net Revenue</CardTitle></CardHeader>
+          <CardContent className="p-4 pt-0"><div className="text-2xl font-extrabold text-navy dark:text-gold">SAR {fmt(netRevenue)}</div></CardContent>
         </Card>
 
         {payType === 'commission' && driverPercentage > 0 && (

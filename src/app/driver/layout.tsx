@@ -35,16 +35,16 @@ function DriverNav() {
     return pathname?.includes(path);
   };
   const cls = (path: string) =>
-    `flex flex-col items-center p-2 text-xs font-medium transition-colors ${
-      isActive(path) ? 'text-indigo-600 dark:text-indigo-400' : 'text-zinc-500 dark:text-zinc-400'
+    `flex flex-col items-center p-2 text-xs font-medium ${
+      isActive(path) ? 'text-navy dark:text-gold font-semibold' : 'text-slate-500 dark:text-slate-400'
     }`;
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-50 print:!hidden flex h-16 items-center justify-around border-t bg-white dark:bg-zinc-950 dark:border-zinc-800 pb-safe">
-      <Link href="/driver" className={cls('/driver')}><Home className="mb-1 h-5 w-5" />My Day</Link>
-      <Link href="/driver/history" className={cls('/history')}><History className="mb-1 h-5 w-5" />History</Link>
-      <Link href="/driver/summary" className={cls('/summary')}><BarChart2 className="mb-1 h-5 w-5" />Summary</Link>
-      <Link href="/driver/profile" className={cls('/profile')}><Settings className="mb-1 h-5 w-5" />Profile</Link>
+    <nav className="fixed bottom-0 left-0 right-0 z-50 print:!hidden flex h-[72px] items-center justify-around border-t border-line bg-surface dark:bg-slate-950 dark:border-slate-800 pb-safe">
+      <Link href="/driver" className={cls('/driver')}><Home className="mb-1 h-6 w-6" strokeWidth={1.75} />My Day</Link>
+      <Link href="/driver/history" className={cls('/history')}><History className="mb-1 h-6 w-6" strokeWidth={1.75} />History</Link>
+      <Link href="/driver/summary" className={cls('/summary')}><BarChart2 className="mb-1 h-6 w-6" strokeWidth={1.75} />Summary</Link>
+      <Link href="/driver/profile" className={cls('/profile')}><Settings className="mb-1 h-6 w-6" strokeWidth={1.75} />Profile</Link>
     </nav>
   );
 }

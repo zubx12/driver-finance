@@ -24,10 +24,7 @@ export const AUDIT_TABLES: { value: string; label: string }[] = [
   { value: 'cash_handovers', label: 'Cash handovers' },
   { value: 'salary_calculations', label: 'Salary runs' },
   { value: 'salary_adjustments', label: 'Adjustments' },
-  { value: 'settlements', label: 'Partner payments' },
   { value: 'driver_settlements', label: 'Driver settlements' },
-  { value: 'partner_voucher_shares', label: 'Vouchers handed to partners' },
-  { value: 'vehicle_partners', label: 'Ownership splits' },
   { value: 'driver_compensation', label: 'Driver pay terms' },
   { value: 'driver_vehicle_assignments', label: 'Vehicle assignments' },
   { value: 'driver_employment_periods', label: 'Employment' },
@@ -35,7 +32,6 @@ export const AUDIT_TABLES: { value: string; label: string }[] = [
   { value: 'correction_requests', label: 'Correction requests' },
   { value: 'month_closes', label: 'Month-end close' },
   { value: 'drivers', label: 'Drivers' },
-  { value: 'partners', label: 'Partners' },
   { value: 'vehicles', label: 'Vehicles' },
   { value: 'payers', label: 'Payers' },
 ];
@@ -43,7 +39,7 @@ export const AUDIT_TABLES: { value: string; label: string }[] = [
 const ACTION_LABEL = { INSERT: 'Created', UPDATE: 'Changed', DELETE: 'Deleted' } as const;
 const ACTION_STYLE = {
   INSERT: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
-  UPDATE: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-300',
+  UPDATE: 'bg-navy/10 text-navy dark:bg-slate-800 dark:text-gold',
   DELETE: 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300',
 } as const;
 // Fields that explain a created/deleted row at a glance.
@@ -65,12 +61,12 @@ export function AuditEntry({ row, onRecordClick }: { row: AuditRow; onRecordClic
           <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${ACTION_STYLE[row.action]}`}>{ACTION_LABEL[row.action]}</span>
           <span className="font-semibold">{auditTableLabel(row.table_name)}</span>
           {onRecordClick ? (
-            <button className="font-mono text-xs text-indigo-600 hover:underline" title="Show this record's full history"
+            <button className="text-xs text-navy dark:text-gold hover:underline" title="Show this record's full history"
               onClick={() => onRecordClick(row.record_id)}>
               {row.record_id.slice(0, 8)}
             </button>
           ) : (
-            <span className="font-mono text-xs text-zinc-400">{row.record_id.slice(0, 8)}</span>
+            <span className="text-xs text-zinc-400">{row.record_id.slice(0, 8)}</span>
           )}
           <span className="text-zinc-500">by <span className="text-zinc-800 dark:text-zinc-200">{row.actor}</span></span>
           <span className="ml-auto text-xs text-zinc-400">

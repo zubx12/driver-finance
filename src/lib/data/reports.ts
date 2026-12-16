@@ -12,7 +12,6 @@ export interface VehicleMonthReport {
   vehicle: { id: string; plate_number: string; make: string; model: string; year: number };
   period_start: string;
   period_end: string;
-  owners: { partner: string; percentage: Num; from: string; to: string | null }[];
   drivers: { driver: string; from: string; to: string | null }[];
   pay_terms: {
     driver: string; type: 'commission' | 'fixed_salary'; commission_percentage: Num | null;
@@ -26,7 +25,6 @@ export interface VehicleMonthReport {
   vouchers: {
     ride_id: string; date: string; driver: string | null; payer: string | null; reference: string | null;
     amount: Num; status: string; collected_by: string | null; collected_by_role: string | null; collected_at: string | null;
-    handed_to: { partner: string; percentage: Num; amount: Num; paid_out_at: string | null }[];
   }[];
   expenses: {
     id: string; date: string; kind: 'vehicle' | 'charged'; category: string; description: string | null;
@@ -37,18 +35,13 @@ export interface VehicleMonthReport {
     calculation_id: string; status: 'draft' | 'finalized';
     total_revenue: Num; total_expenses: Num; company_expenses: Num; charged_expenses: Num;
     adjustments_total: Num; driver_pay_total: Num; net_revenue: Num;
-    loss_brought_forward: Num; loss_carried_forward: Num; company_retained: Num;
+    loss_brought_forward: Num; loss_carried_forward: Num; company_net: Num;
     admin_notes: string | null; calculated_at: string | null; finalized_at: string | null;
   };
   driver_pay: {
     driver: string; type: 'commission' | 'fixed_salary'; commission_percentage: Num | null;
     fixed_salary_amount: Num | null; bonus_rate: Num | null; days_applied: Num | null; base_net: Num | null;
     commission_amount: Num; salary_amount: Num; bonus_amount: Num; amount: Num;
-  }[];
-  shares: {
-    partner: string; percentage: Num; share: Num; settlement_status: 'pending' | 'paid' | null;
-    cash_amount: Num | null; voucher_amount: Num | null; vouchers_kept_by_office: boolean | null;
-    paid_at: string | null; payment_method: string | null; payment_reference: string | null;
   }[];
 }
 
@@ -91,9 +84,6 @@ export function vehicleReportCsv(r: VehicleMonthReport): CsvCell[][] {
     ['Monthly vehicle report', `${r.vehicle.plate_number} ${r.vehicle.make} ${r.vehicle.model}`],
     ['Period', r.period_start, r.period_end],
     [],
-    ['Owners'], ['Partner', 'Percentage', 'From', 'To'],
-    ...r.owners.map(o => [o.partner, o.percentage, o.from, o.to]),
-    [],
     ['Drivers'], ['Driver', 'From', 'To'],
     ...r.drivers.map(d => [d.driver, d.from, d.to]),
     [],
@@ -101,11 +91,10 @@ export function vehicleReportCsv(r: VehicleMonthReport): CsvCell[][] {
     ...r.revenue_by_day.map(d => [d.date, d.rides, d.cash, d.vouchers, d.other, d.total]),
     ['Total', r.revenue_totals.rides, r.revenue_totals.cash, r.revenue_totals.vouchers, r.revenue_totals.other, r.revenue_totals.total],
     [],
-    ['Vouchers'], ['Date', 'Driver', 'Payer', 'Reference', 'Amount', 'Status', 'Collected by', 'Collected at', 'Handed to'],
+    ['Vouchers'], ['Date', 'Driver', 'Payer', 'Reference', 'Amount', 'Status', 'Collected by', 'Collected at'],
     ...r.vouchers.map(v => [
       v.date, v.driver, v.payer, v.reference, v.amount, v.status,
       v.collected_by ? `${v.collected_by} (${v.collected_by_role})` : '', v.collected_at,
-      v.handed_to.map(h => `${h.partner} ${h.percentage}% = ${h.amount}`).join('; '),
     ]),
     [],
     ['Expenses'], ['Date', 'Type', 'Category', 'Description', 'Amount', 'Paid by', 'Method', 'Driver'],
@@ -123,16 +112,11 @@ export function vehicleReportCsv(r: VehicleMonthReport): CsvCell[][] {
       ['Revenue', p.total_revenue], ['Vehicle expenses', -p.total_expenses], ['Office expenses', -p.company_expenses],
       ['Charged expenses', -p.charged_expenses], ['Adjustments', p.adjustments_total],
       ['Driver pay', -p.driver_pay_total], ['Loss brought forward', -p.loss_brought_forward],
-      ['Balance to share', p.net_revenue], ['Loss carried forward', p.loss_carried_forward],
-      ['Kept by the company', p.company_retained],
+      ['Vehicle net', p.net_revenue], ['Company net', p.company_net], ['Loss carried forward', p.loss_carried_forward],
       [],
       ['Driver pay'], ['Driver', 'Type', 'Rate', 'Days', 'Base', 'Commission', 'Salary', 'Bonus', 'Total'],
       ...r.driver_pay.map(d => [d.driver, d.type, d.type === 'commission' ? `${d.commission_percentage}%` : d.fixed_salary_amount,
         d.days_applied, d.base_net, d.commission_amount, d.salary_amount, d.bonus_amount, d.amount]),
-      [],
-      ['Partner shares'], ['Partner', 'Percentage', 'Share', 'Status', 'Cash', 'Vouchers', 'Paid on', 'Reference'],
-      ...r.shares.map(s => [s.partner, s.percentage, s.share, s.settlement_status ?? 'not finalized',
-        s.cash_amount, s.voucher_amount, s.paid_at, s.payment_reference]),
     );
   } else {
     rows.push(['Payout', 'not calculated yet']);

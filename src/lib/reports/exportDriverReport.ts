@@ -3,9 +3,10 @@
 // only when a download is clicked.
 
 import { downloadCsv, type CsvCell } from '@/lib/csv';
+import { formatSignedAmount } from '@/lib/format';
 import type { Cell, DriverMonthReport } from './driverMonthReport';
 
-const money = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = formatSignedAmount;
 // The built-in PDF font has no minus sign (U+2212); the PDF uses a hyphen.
 const pdfText = (v: string) => v.replace(/−/g, '-');
 
@@ -29,7 +30,7 @@ export async function exportDriverReportXlsx(r: DriverMonthReport): Promise<void
   type XCell = { value: string | number; type?: typeof Number | typeof String; fontWeight?: 'bold'; format?: string } | null;
   const toCell = (v: Cell, isMoney: boolean, bold = false): XCell => {
     if (v === null || v === '') return null;
-    if (typeof v === 'number') return { value: v, type: Number, format: isMoney ? '#,##0.00' : '0', ...(bold ? { fontWeight: 'bold' as const } : {}) };
+    if (typeof v === 'number') return { value: v, type: Number, format: isMoney ? '#,##0.##' : '0', ...(bold ? { fontWeight: 'bold' as const } : {}) };
     return { value: v, type: String, ...(bold ? { fontWeight: 'bold' as const } : {}) };
   };
   const tableRows = (title: string) => {

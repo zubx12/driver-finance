@@ -155,7 +155,7 @@ async function pushExpense(expense: LocalExpense, ctx: SyncContext) {
   }
 
   // D5: only "Current Vehicle" expenses are charged to a vehicle. Driver and
-  // company expenses are stored without one so they never reduce partner pay.
+  // company expenses are stored without one so they never reduce vehicle net balance.
   // Entries saved before allocation existed were vehicle expenses.
   const isVehicleExpense = (expense.allocation ?? 'Current Vehicle') === 'Current Vehicle';
   const vehicleId = isVehicleExpense ? (expense.vehicleId ?? ctx.vehicleId) : null;

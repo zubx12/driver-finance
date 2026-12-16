@@ -15,12 +15,12 @@ does not fit on a laptop screen; nothing shows what needs attention.
 
 ## 2. Target (in groups, with counts)
 
-Built 2026-10-05 (branch feat/admin-navigation), final structure:
+Built 2026-10-05, simplified for Admin + Driver (partner portal and settlement screens removed per `docs/partner-removal-plan.md`):
 ```
 Overview · Inbox (count)   Inbox tabs: Cash handovers · Expense review · Corrections
-MANAGE    Drivers · Vehicles · Partners
-FINANCE   Month End        tabs: Checklist · Payouts · Driver settlements · Partner settlements
-          Vouchers (count) tabs: Outstanding · Handed to partners
+MANAGE    Drivers · Vehicles
+FINANCE   Month End        tabs: Checklist · Payouts · Driver settlements
+          Vouchers (count) tabs: Outstanding
 REPORTS   Reports          tabs: Monthly reports · Daily entries
 SYSTEM    Audit Log
 ```
@@ -33,12 +33,10 @@ Inbox                 (5)   ← tabs: Cash handovers · Expenses · Corrections
 ─ MANAGE ─
 Drivers                     ← each driver = full profile (driver-profile-plan.md)
 Vehicles                    ← each vehicle = profile + monthly report
-Partners
 ─ MONEY ─
-Vouchers              (9)   ← tabs: Outstanding · Handed to partners
+Vouchers              (9)   ← Outstanding vouchers
 Month End                   ← one month at a time, tabs in the order of work:
-                              Checklist · Payouts · Driver settlements ·
-                              Partner settlements · Reports
+                              Checklist · Payouts · Driver settlements · Reports
 ─ RECORDS ─
 Records                     ← tabs: Daily entries · Audit log
 ```
@@ -46,10 +44,10 @@ Records                     ← tabs: Daily entries · Audit log
 | Today | Goes to |
 |---|---|
 | Cash Handovers, Expense Review, Corrections | **Inbox** (one queue of everything waiting for the office, a tab each, count on each tab and on the menu item) |
-| Outstanding, Partner Settlements → Vouchers tab | **Vouchers** |
-| Month-End Close, Salary Runs, Driver Settlements, Partner Settlements, Monthly Reports | **Month End** (one month selector at the top, shared by all tabs) |
+| Outstanding | **Vouchers** |
+| Month-End Close, Salary Runs, Driver Settlements, Monthly Reports | **Month End** (one month selector at the top, shared by all tabs) |
 | Daily Reports, Audit Log | **Records** |
-| Drivers, Vehicles, Partners | stay, grouped under Manage |
+| Drivers, Vehicles | stay, grouped under Manage |
 
 Rules from now on:
 - **No new menu items.** A new feature becomes a tab or a section of one of these 8.

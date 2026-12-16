@@ -159,9 +159,9 @@ export async function updateExpense(
   return data;
 }
 
-// ─── Admin/Partner expense queries ────────────────────────────────────────────
+// ─── Admin expense queries ───────────────────────────────────────────────────
 
-/** Get all expenses for a vehicle within a period. Used by admin and partner dashboards. */
+/** Get all expenses for a vehicle within a period. Used by the admin dashboard. */
 export async function getVehicleExpenses(
   vehicleId: string,
   start: string,
@@ -178,4 +178,41 @@ export async function getVehicleExpenses(
 
   if (error) throw new Error(`getVehicleExpenses: ${error.message}`);
   return data ?? [];
+}
+
+export interface AdminAddExpensePayload {
+  driverId: string;
+  vehicleId: string | null;
+  expenseDate: string;
+  amount: number;
+  category: string;
+  paymentMethod: 'Cash' | 'Card' | 'Transfer';
+  paidBy: ExpensePaidBy;
+  allocation: ExpenseAllocation;
+  description?: string;
+  receiptFile?: File | null;
+}
+
+/**
+ * Admin-only helper: optionally uploads receipt/invoice to Storage under {driverId}/{date}/{uuid}.ext
+ * and calls admin_add_expense RPC so triggers handle month locks, audit_log, and daily_summary.
+ */
+export async function adminAddExpense(payload: AdminAddExpensePayload): Promise<DbExpense> {
+  const receiptPath = payload.receiptFile
+    ? await uploadReceipt(payload.driverId, payload.expenseDate, payload.receiptFile)
+    : null;
+  const { data, error } = await createClient().rpc('admin_add_expense', {
+    p_driver_id: payload.driverId,
+    p_vehicle_id: payload.allocation === 'Vehicle' ? payload.vehicleId : null,
+    p_expense_date: payload.expenseDate,
+    p_amount: payload.amount,
+    p_category: payload.category,
+    p_payment_method: payload.paymentMethod,
+    p_paid_by: payload.paidBy,
+    p_allocation: payload.allocation,
+    p_description: payload.description?.trim() || null,
+    p_receipt_image_url: receiptPath,
+  });
+  if (error) throw new Error(error.message);
+  return data as DbExpense;
 }

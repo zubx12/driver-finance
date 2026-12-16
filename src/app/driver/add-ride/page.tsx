@@ -158,7 +158,7 @@ export default function AddRidePage() {
                   required
                   value={revenue}
                   onChange={(e) => setRevenue(e.target.value)}
-                  className="text-3xl h-16 pl-4 font-bold rounded-xl border-zinc-300 dark:border-zinc-700 focus-visible:ring-indigo-500"
+                  className="text-3xl h-16 pl-4 font-bold rounded-xl border-zinc-300 dark:border-zinc-700 focus-visible:ring-navy"
                 />
                 <div className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-400 font-medium">
                   SAR
@@ -181,7 +181,7 @@ export default function AddRidePage() {
 
           {/* VOUCHER SPECIFIC FIELDS */}
           {revenueType === 'VOUCHER' && (
-            <section className="bg-white dark:bg-zinc-900 rounded-2xl p-5 border border-zinc-200 dark:border-zinc-800 shadow-sm space-y-4 animate-in fade-in slide-in-from-top-2">
+            <section className="bg-white dark:bg-zinc-900 rounded-2xl p-5 border border-zinc-200 dark:border-zinc-800 shadow-sm space-y-4">
               <div className="flex justify-between items-center">
                 <h2 className="font-semibold text-lg flex items-center gap-2">
                   <Building className="w-5 h-5" /> Voucher Details
@@ -208,7 +208,7 @@ export default function AddRidePage() {
                     }
                   }}
                   required={revenueType === 'VOUCHER'}
-                  className="flex h-12 w-full rounded-xl border border-zinc-300 bg-transparent px-3 py-1 text-base shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-950"
+                  className="flex h-12 w-full rounded-xl border border-zinc-300 bg-transparent px-3 py-1 text-base shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-navy dark:border-zinc-700 dark:bg-zinc-950"
                 >
                   <option value="" disabled>Select Payer</option>
                   {payers.map(p => (
@@ -276,7 +276,7 @@ export default function AddRidePage() {
                   className="flex flex-col items-center justify-center border-2 border-dashed border-zinc-300 dark:border-zinc-700 rounded-xl h-32 bg-zinc-50 dark:bg-zinc-950 cursor-pointer hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors"
                 >
                   <Camera className="h-6 w-6 text-zinc-400 mb-2" />
-                  <span className="text-sm font-medium text-indigo-600 dark:text-indigo-400">Tap to attach</span>
+                  <span className="text-sm font-medium text-navy dark:text-gold">Tap to attach</span>
                 </div>
               ) : (
                 <div className="relative rounded-xl overflow-hidden border dark:border-zinc-800 shadow-sm">
@@ -300,7 +300,7 @@ export default function AddRidePage() {
             <Button 
               type="submit" 
               disabled={isSubmitting || !isFormValid()}
-              className="w-full h-14 text-lg rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg gap-2 transition-all disabled:opacity-50 disabled:shadow-none"
+              className="w-full h-14 text-lg rounded-xl bg-navy hover:bg-navy-deep text-white shadow-lg gap-2 transition-all disabled:opacity-50 disabled:shadow-none"
             >
               <CheckCircle2 className="h-5 w-5" />
               Save Trip

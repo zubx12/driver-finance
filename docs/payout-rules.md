@@ -1,8 +1,8 @@
 # Payout Rules (Phase 2 specification)
 
-Status: **Implemented** in `supabase/migrations/20260930000002_payout_engine.sql`,
-tested by `supabase/tests/database/payout_engine.test.sql` (2026-09-30).
-The D1 weighting method below was refined during implementation — owner to confirm.
+> **Note (2026-12-16):** Partner ownership splits and partner profit-sharing were **removed** in migrations `20261216000001`–`20261216000003` (see [`partner-removal-plan.md`](partner-removal-plan.md) and [`system-design.md`](system-design.md)). The payout engine (`_salary_compute`, `_salary_write`, `finalize_salary`) now computes revenue, vehicle expenses, driver pay (salary/commission + bonus), and company net vehicle balance only.
+
+Status: **Superseded for partner shares; driver pay & loss-carryover rules remain active**.
 
 These rules define how the salary calculation engine splits a vehicle's money
 between drivers and partners. They are the specification the Phase 2 engine and

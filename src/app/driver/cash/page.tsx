@@ -6,6 +6,7 @@ import { ArrowLeft, ArrowDownToLine, ArrowUpFromLine, PlusCircle, CheckCircle } 
 import Link from 'next/link';
 import { useMyExpenses, useMyHandovers, useMyRides } from '@/lib/db/use-my-entries';
 import { MySettlementCard } from '@/components/driver/MySettlementCard';
+import { formatSar } from '@/lib/format';
 import {
   calculateCashInHand,
   generateLedger, 
@@ -39,15 +40,15 @@ export default function DriverCashPage() {
       <main className="flex-1 p-4 pb-32 space-y-6">
         
         {/* BIG BALANCE CARD */}
-        <Card className="border-indigo-600 bg-indigo-600 text-white shadow-lg overflow-hidden">
+        <Card className="border-navy bg-navy text-white shadow-sm overflow-hidden">
           <CardHeader className="p-5 pb-2 text-center">
-            <CardTitle className="text-sm font-medium text-indigo-100 uppercase tracking-wider">
+            <CardTitle className="text-sm font-medium text-gold uppercase tracking-wider">
               Expected Cash in Hand
             </CardTitle>
           </CardHeader>
           <CardContent className="p-5 pt-0 text-center">
             <div className="text-5xl font-bold tracking-tight">
-              SAR {cashInHand.toLocaleString()}
+              {formatSar(cashInHand)}
             </div>
           </CardContent>
         </Card>
@@ -57,23 +58,23 @@ export default function DriverCashPage() {
           <CardContent className="p-0 divide-y dark:divide-zinc-800">
             <div className="flex justify-between p-4 text-sm">
               <span className="text-zinc-500">Opening Cash</span>
-              <span className="font-semibold text-zinc-900 dark:text-zinc-100">SAR {INITIAL_OPENING_CASH.toLocaleString()}</span>
+              <span className="font-semibold text-zinc-900 dark:text-zinc-100">{formatSar(INITIAL_OPENING_CASH)}</span>
             </div>
             <div className="flex justify-between p-4 text-sm">
               <span className="text-emerald-600 flex items-center gap-1"><ArrowDownToLine className="w-4 h-4"/> Cash Revenue</span>
-              <span className="font-semibold text-emerald-600">+ SAR {totalCashRides.toLocaleString()}</span>
+              <span className="font-semibold text-emerald-600">+ {formatSar(totalCashRides)}</span>
             </div>
             <div className="flex justify-between p-4 text-sm">
               <span className="text-rose-600 flex items-center gap-1"><ArrowUpFromLine className="w-4 h-4"/> Cash Expenses</span>
-              <span className="font-semibold text-rose-600">- SAR {totalCashExpenses.toLocaleString()}</span>
+              <span className="font-semibold text-rose-600">− {formatSar(totalCashExpenses)}</span>
             </div>
             <div className="flex justify-between p-4 text-sm">
               <span className="text-amber-600 flex items-center gap-1"><ArrowUpFromLine className="w-4 h-4"/> Cash Handed Over</span>
-              <span className="font-semibold text-amber-600">- SAR {totalHandovers.toLocaleString()}</span>
+              <span className="font-semibold text-amber-600">− {formatSar(totalHandovers)}</span>
             </div>
-            <div className="flex justify-between p-4 text-sm bg-zinc-50 dark:bg-zinc-900/50">
-              <span className="font-bold text-zinc-900 dark:text-zinc-100">Expected Cash</span>
-              <span className="font-bold text-indigo-600 dark:text-indigo-400">SAR {cashInHand.toLocaleString()}</span>
+            <div className="flex justify-between p-4 text-sm bg-slate-50 dark:bg-slate-900/50">
+              <span className="font-bold text-slate-900 dark:text-slate-100">Expected Cash</span>
+              <span className="font-bold text-navy dark:text-gold">{formatSar(cashInHand)}</span>
             </div>
           </CardContent>
         </Card>
@@ -81,13 +82,13 @@ export default function DriverCashPage() {
         {/* ACTIONS */}
         <div className="grid grid-cols-2 gap-3">
           <Link href="/driver/cash/handover">
-            <Button className="w-full h-12 bg-white text-indigo-600 border border-indigo-200 hover:bg-indigo-50 shadow-sm gap-2">
-              <ArrowUpFromLine className="w-4 h-4" /> Handover
+            <Button className="w-full h-12 bg-surface text-navy border border-navy/20 hover:bg-slate-50 shadow-sm gap-2">
+              <ArrowUpFromLine className="w-5 h-5" strokeWidth={1.75} /> Handover
             </Button>
           </Link>
           <Link href="/driver/cash/reconciliation">
-            <Button className="w-full h-12 bg-white text-emerald-600 border border-emerald-200 hover:bg-emerald-50 shadow-sm gap-2">
-              <CheckCircle className="w-4 h-4" /> Reconcile
+            <Button className="w-full h-12 bg-surface text-emerald-700 border border-emerald-200 hover:bg-emerald-50 shadow-sm gap-2">
+              <CheckCircle className="w-5 h-5" strokeWidth={1.75} /> Reconcile
             </Button>
           </Link>
         </div>
@@ -105,7 +106,7 @@ export default function DriverCashPage() {
               const label = {
                 uploading: { text: 'Waiting to upload', cls: 'text-amber-600' },
                 rejected: { text: 'Not accepted', cls: 'text-rose-600' },
-                submitted: { text: 'Waiting for the office', cls: 'text-indigo-600' },
+                submitted: { text: 'Waiting for the office', cls: 'text-navy dark:text-gold' },
                 confirmed: { text: 'Confirmed by the office', cls: 'text-emerald-600' },
                 disputed: { text: 'Disputed by the office', cls: 'text-rose-600' },
               }[state];
@@ -113,7 +114,7 @@ export default function DriverCashPage() {
                 <Card key={h.id} className="border-zinc-200 shadow-sm">
                   <CardContent className="p-4 flex items-start justify-between gap-3">
                     <div>
-                      <div className="font-semibold">SAR {h.amount.toLocaleString()}</div>
+                      <div className="font-semibold">{formatSar(h.amount)}</div>
                       <div className="text-xs text-zinc-500">{h.date}{h.handedTo ? ` · to ${h.handedTo}` : ''}{h.reference ? ` · ${h.reference}` : ''}</div>
                       {(h.adminNote || h.lastError) && (
                         <div className="text-xs text-zinc-600 mt-1">{state === 'rejected' ? h.lastError : `Office: ${h.adminNote}`}</div>
@@ -142,13 +143,13 @@ export default function DriverCashPage() {
                     </div>
                     <div className="text-right">
                       <p className={`font-bold ${entry.isPositive ? 'text-emerald-600' : 'text-rose-600'}`}>
-                        {entry.isPositive ? '+' : '-'} SAR {entry.amount.toFixed(2)}
+                        {entry.isPositive ? '+' : '−'} {formatSar(entry.amount)}
                       </p>
                     </div>
                   </div>
                   <div className="flex justify-between items-center pt-2 border-t text-xs">
                     <span className="text-zinc-500">Running Balance</span>
-                    <span className="font-bold text-zinc-700 dark:text-zinc-300">SAR {entry.runningBalance.toFixed(2)}</span>
+                    <span className="font-bold text-zinc-700 dark:text-zinc-300">{formatSar(entry.runningBalance)}</span>
                   </div>
                 </CardContent>
               </Card>

@@ -2,18 +2,13 @@
 -- Run with: supabase test db
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT plan(13);
+SELECT plan(11);
 
 INSERT INTO auth.users (id, email) VALUES
   ('00000000-0000-0000-0000-00000000000a', 'admin@test.local'),
-  ('00000000-0000-0000-0000-0000000000d1', 'd1@test.local'),
-  ('00000000-0000-0000-0000-0000000000e1', 'p1@test.local');
+  ('00000000-0000-0000-0000-0000000000d1', 'd1@test.local');
 INSERT INTO public.vehicles (id, make, model, year, plate_number) VALUES
   ('b8800000-0000-0000-0000-000000000001', 'Toyota', 'Hiace', 2023, 'WS-1');
-INSERT INTO public.partners (id, name, linked_auth_id) VALUES
-  ('b8810000-0000-0000-0000-000000000001', 'Workspace Partner', '00000000-0000-0000-0000-0000000000e1');
-INSERT INTO public.vehicle_partners (vehicle_id, partner_id, percentage, effective_from) VALUES
-  ('b8800000-0000-0000-0000-000000000001', 'b8810000-0000-0000-0000-000000000001', 100, '2026-01-01');
 
 -- ─── Driver codes ────────────────────────────────────────────────────────────
 INSERT INTO public.drivers (id, name, linked_auth_id, vehicle_id, driver_code) VALUES
@@ -48,9 +43,6 @@ SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000d1","role":"authenticated","app_metadata":{"role":"driver"}}';
 SELECT throws_ok($$ SELECT public.get_driver_profile('b8820000-0000-0000-0000-000000000001', '2026-08-01') $$,
   '42501', NULL, 'a driver cannot read the admin driver page, not even their own');
-SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000e1","role":"authenticated","app_metadata":{"role":"partner"}}';
-SELECT throws_ok($$ SELECT public.get_driver_profile('b8820000-0000-0000-0000-000000000001', '2026-08-01') $$,
-  '42501', NULL, 'a partner cannot read it');
 
 SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000a","role":"authenticated","app_metadata":{"role":"admin"}}';
 CREATE TEMP TABLE t_prof AS SELECT public.get_driver_profile('b8820000-0000-0000-0000-000000000001', '2026-08-20') AS p;
@@ -61,7 +53,6 @@ SELECT is((SELECT (p #>> '{expenses,0,amount}')::numeric FROM t_prof), 80::numer
 SELECT is((SELECT p #>> '{expenses,0,paid_by}' FROM t_prof), 'driver', 'who paid is included');
 SELECT is((SELECT (p #>> '{driverCompensation,commission_percentage}')::numeric FROM t_prof), 35::numeric,
   'this driver''s pay terms for the month');
-SELECT is((SELECT p #>> '{vehiclePartners,0,partners,name}' FROM t_prof), 'Workspace Partner', 'the month''s owners of the vehicle');
 
 RESET ROLE;
 SELECT * FROM finish();

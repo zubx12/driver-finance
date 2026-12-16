@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ArrowLeft, Building, ChevronDown, ChevronUp, FileText } from 'lucide-react';
 import Link from 'next/link';
 import { useMyRides } from '@/lib/db/use-my-entries';
+import { formatSar } from '@/lib/format';
 
 export default function VouchersPage() {
   const allRides = useMyRides() ?? [];
@@ -57,16 +58,16 @@ export default function VouchersPage() {
           </CardHeader>
           <CardContent className="p-5 pt-0 text-center space-y-4">
             <div className="text-5xl font-bold tracking-tight">
-              SAR {outstandingVoucherRevenue.toLocaleString()}
+              {formatSar(outstandingVoucherRevenue)}
             </div>
             <div className="grid grid-cols-2 gap-2 text-sm pt-4 border-t border-amber-400/50">
               <div>
                 <p className="text-amber-200">Total Vouchers</p>
-                <p className="font-semibold">SAR {totalVoucherRevenue.toLocaleString()}</p>
+                <p className="font-semibold">{formatSar(totalVoucherRevenue)}</p>
               </div>
               <div>
                 <p className="text-amber-200">Collected</p>
-                <p className="font-semibold">SAR {collectedVoucherRevenue.toLocaleString()}</p>
+                <p className="font-semibold">{formatSar(collectedVoucherRevenue)}</p>
               </div>
             </div>
           </CardContent>
@@ -96,7 +97,7 @@ export default function VouchersPage() {
                       onClick={() => togglePayer(payerId)}
                     >
                       <div className="flex items-center gap-3">
-                        <div className="h-10 w-10 rounded-full bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0">
+                        <div className="h-10 w-10 rounded-full bg-navy/10 dark:bg-slate-800 flex items-center justify-center text-navy dark:text-gold shrink-0">
                           <Building className="h-5 w-5" />
                         </div>
                         <div>
@@ -107,7 +108,7 @@ export default function VouchersPage() {
                       <div className="flex items-center gap-3">
                         <div className="text-right">
                           <p className="font-bold text-amber-600 dark:text-amber-500">
-                            SAR {outstandingAmount.toFixed(2)}
+                            {formatSar(outstandingAmount)}
                           </p>
                         </div>
                         {isExpanded ? <ChevronUp className="h-5 w-5 text-zinc-400" /> : <ChevronDown className="h-5 w-5 text-zinc-400" />}
@@ -127,7 +128,7 @@ export default function VouchersPage() {
                               {ride.notes && <p className="text-xs text-zinc-500">{ride.notes}</p>}
                             </div>
                             <div className="font-semibold text-zinc-900 dark:text-zinc-100">
-                              SAR {ride.amount.toFixed(2)}
+                              {formatSar(ride.amount)}
                             </div>
                           </div>
                         ))}

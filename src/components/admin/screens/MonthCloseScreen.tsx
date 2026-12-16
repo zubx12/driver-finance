@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { AlertCircle, ArrowRight, CheckCircle2, Circle, Lock, RotateCcw } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { currentMonth, monthLabel, previousMonth } from '@/lib/data/settlements';
+import { formatAmount } from '@/lib/format';
 
 // Month-end close (money-flow plan §6, Phase 7G): the steps in the order the
 // money moves, what is still open in each, and the office's sign-off.
@@ -20,8 +21,6 @@ interface CloseStatus {
   expenses_to_review: { count: number; amount: number };
   vehicles: { vehicle_id: string; vehicle: string; status: 'missing' | 'draft' | 'finalized'; net_revenue: number | null }[];
   drivers: { driver_id: string; driver: string; status: 'open' | 'closed'; closing_balance: number; carried_forward: number | null }[];
-  shares: { settlement_id: string; partner: string; vehicle: string; amount: number; status: string; cash_amount: number | null; voucher_amount: number | null }[];
-  vouchers_owed_to_partners: { count: number; amount: number };
   open_items: string[];
   ready_to_close: boolean;
   closed: boolean;
@@ -29,7 +28,7 @@ interface CloseStatus {
   close_note: string | null;
 }
 
-const fmt = (n: number | null | undefined) => Number(n ?? 0).toLocaleString('en-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmt = formatAmount;
 
 async function fetchStatus(month: string): Promise<CloseStatus> {
   const { data, error } = await createClient().rpc('get_month_close_status', { p_month: `${month}-01` });
@@ -47,7 +46,7 @@ function Step({ n, title, done, href, action, children }: {
           {done ? <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" /> : <Circle className="h-5 w-5 text-zinc-400 shrink-0" />}
           <span className="font-bold">{n}. {title}</span>
           {!done && (
-            <Link href={href} className="ml-auto text-xs font-semibold text-indigo-600 dark:text-indigo-400 flex items-center gap-1">
+            <Link href={href} className="ml-auto text-xs font-semibold text-navy dark:text-gold flex items-center gap-1">
               {action}<ArrowRight className="h-3.5 w-3.5" />
             </Link>
           )}
@@ -105,7 +104,6 @@ export default function MonthClosePage() {
   const s = status;
   const vehiclesOpen = s?.vehicles.filter(v => v.status !== 'finalized') ?? [];
   const driversOpen = s?.drivers.filter(d => d.status !== 'closed') ?? [];
-  const sharesOpen = s?.shares.filter(x => x.status !== 'paid') ?? [];
 
   return (
     <div className="space-y-6 max-w-3xl mx-auto">
@@ -113,7 +111,7 @@ export default function MonthClosePage() {
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Month-End Close</h1>
           <p className="text-zinc-500 dark:text-zinc-400">
-            Close each month in order: review, finalize payouts, settle drivers, pay partners, then sign off.
+            Close each month in order: review, finalize payouts, settle drivers, then sign off.
           </p>
         </div>
         <label className="text-xs font-semibold text-zinc-500 space-y-1">
@@ -152,9 +150,9 @@ export default function MonthClosePage() {
             done={s.month_ended && s.handovers_to_review.count === 0 && s.expenses_to_review.count === 0}>
             {!s.month_ended && <p>The month has not ended yet.</p>}
             <p>Cash handovers to confirm: <b>{s.handovers_to_review.count}</b>{s.handovers_to_review.count > 0 && ` (SAR ${fmt(s.handovers_to_review.amount)})`}
-              {s.handovers_to_review.count > 0 && <Link href="/admin/inbox?tab=handovers" className="text-indigo-600 ml-2">Cash Handovers</Link>}</p>
+              {s.handovers_to_review.count > 0 && <Link href="/admin/inbox?tab=handovers" className="text-navy dark:text-gold ml-2">Cash Handovers</Link>}</p>
             <p>Driver/company expenses to review: <b>{s.expenses_to_review.count}</b>{s.expenses_to_review.count > 0 && ` (SAR ${fmt(s.expenses_to_review.amount)})`}
-              {s.expenses_to_review.count > 0 && <Link href="/admin/inbox?tab=expenses" className="text-indigo-600 ml-2">Expense Review</Link>}</p>
+              {s.expenses_to_review.count > 0 && <Link href="/admin/inbox?tab=expenses" className="text-navy dark:text-gold ml-2">Expense Review</Link>}</p>
           </Step>
 
           <Step n={1} title="Finalize vehicle payouts" href="/admin/month-end?tab=payouts" action="Salary Runs" done={vehiclesOpen.length === 0}>
@@ -170,17 +168,6 @@ export default function MonthClosePage() {
               <p key={d.driver_id}>• {d.driver}: {d.closing_balance > 0 ? `owes the office SAR ${fmt(d.closing_balance)}`
                 : d.closing_balance < 0 ? `office owes SAR ${fmt(-d.closing_balance)}` : 'nothing owed'}</p>
             ))}
-          </Step>
-
-          <Step n={3} title="Pay partners" href="/admin/month-end?tab=partners" action="Partner Settlements" done={sharesOpen.length === 0}>
-            <p>{s.shares.length - sharesOpen.length} of {s.shares.length} shares paid.</p>
-            {sharesOpen.map(x => <p key={x.settlement_id}>• {x.partner} ({x.vehicle}): SAR {fmt(x.amount)}</p>)}
-            {s.vouchers_owed_to_partners.count > 0 && (
-              <p className="text-amber-700 dark:text-amber-400">
-                Also: {s.vouchers_owed_to_partners.count} voucher part(s) collected by someone else are owed to partners
-                (SAR {fmt(s.vouchers_owed_to_partners.amount)}, any month): Partner Settlements → Vouchers.
-              </p>
-            )}
           </Step>
 
           <Card className="rounded-xl border-zinc-200 dark:border-zinc-800">

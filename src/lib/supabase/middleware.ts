@@ -1,13 +1,14 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { getAppRole, hasAppRole, homePath } from '@/lib/auth/roles'
+import { publicEnv } from '@/lib/env'
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request })
 
   const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    publicEnv.NEXT_PUBLIC_SUPABASE_URL,
+    publicEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     {
       cookies: {
         getAll() {
@@ -58,15 +59,13 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(url)
   }
 
-  // Role-based route protection. A driver who is also a partner (D6) may use
-  // both portals; admins may open any portal.
+  // Role-based route protection; admins may open any portal.
   // NOTE: RLS is the real security boundary. This is a UX redirect only.
   if (user) {
     const isAdmin = getAppRole(user) === 'admin'
     const allowed =
       pathname.startsWith('/admin') ? isAdmin
       : pathname.startsWith('/driver') ? isAdmin || hasAppRole(user, 'driver')
-      : pathname.startsWith('/partner') ? isAdmin || hasAppRole(user, 'partner')
       : true
 
     if (!allowed) {

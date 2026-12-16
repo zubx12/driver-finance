@@ -19,6 +19,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { CheckCircle2, XCircle, Clock, Radio, AlertCircle, History } from 'lucide-react';
+import { formatAmount } from '@/lib/format';
 
 interface RequestRow {
   id: string;
@@ -41,7 +42,7 @@ interface Draft { amount: string; date: string; note: string; }
 
 interface LoadResult { requests?: RequestRow[]; entries?: Record<string, Entry>; paid?: Paid[]; error?: string; }
 
-const fmt = (n: number) => Number(n).toLocaleString('en-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmt = formatAmount;
 
 async function load(): Promise<LoadResult> {
   const supabase = createClient();
@@ -214,7 +215,7 @@ export default function AdminCorrectionsPage() {
                           {' · '}requested {new Date(req.created_at).toLocaleString('en-SA')}
                         </CardDescription>
                       </div>
-                      <Link href={`/admin/audit?record=${req.record_id}`} className="text-xs text-indigo-600 hover:underline flex items-center gap-1 shrink-0">
+                      <Link href={`/admin/audit?record=${req.record_id}`} className="text-xs text-navy dark:text-gold hover:underline flex items-center gap-1 shrink-0">
                         <History className="h-3 w-3" />History
                       </Link>
                     </div>
@@ -287,7 +288,7 @@ export default function AdminCorrectionsPage() {
                     )}
                     {req.admin_note && <p className="text-xs text-zinc-500 mt-0.5">Note: {req.admin_note}</p>}
                   </div>
-                  <Link href={`/admin/audit?record=${req.record_id}`} className="text-xs text-indigo-600 hover:underline shrink-0">History</Link>
+                  <Link href={`/admin/audit?record=${req.record_id}`} className="text-xs text-navy dark:text-gold hover:underline shrink-0">History</Link>
                 </CardContent>
               </Card>
             ))}

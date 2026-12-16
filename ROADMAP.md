@@ -1,6 +1,6 @@
 # Roadmap — Driver Revenue & Expense Tracker
 
-**Rescanned and consolidated** from the full project plan (`design.md`). Organized in dependency order — each phase produces something testable before the next begins, and the schema is set up front so the three modules (Driver, Partner, Admin) don't require rework later.
+**Updated for Admin + Driver architecture** (`docs/system-design.md`, `design.md`, `docs/partner-removal-plan.md`). Organized in dependency order — each phase produces something testable before the next begins, covering the two active portals (Driver and Admin).
 
 ---
 
@@ -11,7 +11,7 @@
 - Create new Next.js (TypeScript, App Router) project — separate repo from the existing travel-document system
 - Set up a new, separate Supabase project (own database, own Auth realm)
 - Configure Tailwind CSS
-- Set up role-based Supabase Auth (drivers, partners, admin — see `design.md` §2)
+- Set up role-based Supabase Auth (drivers and admin — see `docs/system-design.md`)
 - Deploy a minimal build to Vercel to confirm the pipeline end-to-end early
 - Add `AGENTS.md`, `.agents/rules/`, and `skills/` to the repo root so all future agent work follows the same standards from day one
 
@@ -19,33 +19,32 @@
 
 ---
 
-## Phase 1 — Complete Database Schema (All Three Modules)
+## Phase 1 — Complete Database Schema (Admin & Driver)
 
-**Goal:** The full data model is in place before any UI is built — this avoids re-migrating tables once the Partner/Admin modules are underway.
+**Goal:** The core data model is in place before UI flows are built.
 
-- Create core tables: `drivers`, `partners`, `vehicles`, `vehicle_partners`
+- Create core tables: `drivers`, `vehicles` (plus historical driver assignments & pay terms)
 - Create activity tables: `rides`, `expenses` (with `vehicle_id` and `driver_id` from the start)
-- Create supporting tables: `audit_log`, `daily_summary`, `salary_calculations`, `salary_calculation_shares`
-- Add indexes: `(driver_id, ride_date)`, `(driver_id, expense_date)`, `(driver_id, summary_date)`, `(vehicle_id, ...)` on revenue-share tables
-- Write RLS policies for all three roles (see `skills/supabase-rls/SKILL.md`)
+- Create supporting tables: `audit_log`, `daily_summary`, `salary_calculations`
+- Add indexes: `(driver_id, ride_date)`, `(driver_id, expense_date)`, `(driver_id, summary_date)`, `(vehicle_id, ...)`
+- Write RLS policies for admin and driver roles
 - Write triggers: `audit_log` on `UPDATE`, `daily_summary` recalculation on `INSERT`/`UPDATE`/`DELETE`
 - Enforce `expenses.receipt_image_url NOT NULL`
-- Enforce `vehicle_partners` percentage-sums-to-100 rule
 - Set up Supabase Storage bucket for receipt images (private, signed URLs)
 
-**Deliverable:** Full schema migrated; RLS tested with two accounts per role (driver, partner, admin) to confirm cross-account isolation on every table.
+**Deliverable:** Full schema migrated; RLS tested across driver and admin accounts to confirm cross-account isolation on every table.
 
 ---
 
 ## Phase 2 — PWA Shell & Authentication
 
-**Goal:** All three roles can log in through the correct route, on the correct platform.
+**Goal:** Both roles can log in through the correct route, on the correct platform.
 
 - PWA manifest, icons, theme colors, service worker (app-shell caching)
-- Role-aware login and routing: `/driver`, `/partner`, `/admin`
+- Role-aware login and routing: `/driver`, `/admin`
 - Confirm "Add to Home Screen" on real Android and iOS devices
 
-**Deliverable:** A driver, a partner, and an admin can each log in and land on their own module, with no access to the others.
+**Deliverable:** A driver and an admin can each log in and land on their own module, with no access to the other.
 
 ---
 
@@ -113,30 +112,22 @@
 
 ---
 
-## Phase 8 — Revenue-Sharing & Salary Calculation
+## Phase 8 — Driver Pay & Salary Calculation
 
-**Goal:** Vehicles with multiple partners get automatic, auditable percentage-based payout calculations.
+**Goal:** Fleet vehicles get automatic, auditable driver pay and net balance calculations.
 
-- Admin "Vehicle Setup" screen: manage `vehicle_partners`, add/edit partner accounts, enforce 100%-sum rule
-- Calculation engine (see `skills/revenue-share-calc/SKILL.md`): net = revenue − expenses, split by effective percentage
+- Admin "Vehicle Setup" screen: assign driver pay terms (fixed salary or commission percentage + bonus rules)
+- Calculation engine: net = revenue − vehicle expenses; deduct driver pay -> company net balance
 - Draft/finalize workflow — finalized calculations are immutable
-- Scheduled monthly auto-draft (Supabase Edge Function, cron) + manual on-demand runs for any custom period
-- "Pending Review" list, finalize action, partner payout history
+- "Pending Review" list, finalize action, driver payout history
 
-**Deliverable:** Admin reviews a vehicle's monthly draft (e.g. driver 35% / partner 32.5% / partner 32.5%), confirms shares are correct, and finalizes it — or runs it manually for any period.
+**Deliverable:** Admin reviews a vehicle's monthly draft, confirms driver pay & net numbers are correct, and finalizes it.
 
 ---
 
-## Phase 9 — Partner Module
+## Phase 9 — Corporate Design Alignment & Portal Simplification (Completed)
 
-**Goal:** Partners see only their own vehicle's numbers, nothing else.
-
-- Partner login (admin-created accounts only)
-- Vehicle-scoped RLS-backed views: revenue, expenses, net, own share — by day/week/month/year
-- Payout history (finalized calculations only, own share only)
-- Explicit cross-partner isolation test: confirm Partner A cannot read Partner B's vehicle data, including via direct API calls, not just through the UI
-
-**Deliverable:** A partner logs in and sees exactly their vehicle's financials and their own payout history — nothing about other vehicles, other partners, or individual driver identities.
+**Goal:** Standalone Admin + Driver portals using the Navy Blue, White, and Dark Yellow corporate theme (`design.md`), iOS large icons, and zero non-loading animations (all partner features removed per `docs/partner-removal-plan.md`).
 
 ---
 
@@ -145,9 +136,9 @@
 **Goal:** Data leaves the system in usable form; relevant people are alerted to what needs attention.
 
 - CSV/Excel export (admin, any filtered view)
-- Notifications: driver → admin (correction requests), admin → driver (correction resolved), admin → partner (calculation finalized, optional)
+- Notifications: driver → admin (correction requests), admin → driver (correction resolved)
 
-**Deliverable:** Admin can export a month's data in two clicks; correction requests and finalized payouts trigger notifications.
+**Deliverable:** Admin can export a month's data in two clicks; correction requests trigger notifications.
 
 ---
 
@@ -157,7 +148,7 @@
 
 - Load-test RLS policies and dashboard queries with simulated 100+ driver, multi-month data
 - Confirm receipt-image storage costs/limits at expected volume
-- Pilot with 5–10 real drivers (and at least one real partner) for 1–2 weeks
+- Pilot with 5–10 real drivers for 1–2 weeks
 - Collect feedback: entry speed, offline reliability, friction from the mandatory-photo rule
 - Fix pilot findings, then roll out to all 100+ drivers
 
@@ -169,15 +160,15 @@
 
 ```
 Phase 0  → Project Foundation
-Phase 1  → Full Database Schema (all 3 roles, up front)
+Phase 1  → Full Database Schema (Admin & Driver)
 Phase 2  → PWA Shell + Role-Aware Auth
 Phase 3  → Driver: Ride & Expense Entry
 Phase 4  → Driver: Offline-First Sync
 Phase 5  → Driver: History + Same-Day Editing
 Phase 6  → Admin: Core Reporting
 Phase 7  → Admin: Drill-Down + Audit
-Phase 8  → Revenue-Sharing + Salary Calculation
-Phase 9  → Partner Module
+Phase 8  → Driver Pay + Salary Calculation
+Phase 9  → Corporate Theme & Portal Simplification (Partner Removed)
 Phase 10 → Export + Notifications
 Phase 11 → Testing + Pilot + Launch
 ```
@@ -185,4 +176,4 @@ Phase 11 → Testing + Pilot + Launch
 ## Minimum Viable Release
 
 If a faster first release is preferred, the smallest useful slice is:
-**Phase 0 → 1 → 2 → 3 → 6** (driver entry + admin reporting, no offline sync, no revenue-sharing, no partner module yet). Everything else layers on afterward without requiring schema rework, since the full schema is already in place from Phase 1.
+**Phase 0 → 1 → 2 → 3 → 6** (driver entry + admin reporting, no offline sync or salary runs yet). Everything else layers on afterward without requiring schema rework, since the full schema is already in place from Phase 1.

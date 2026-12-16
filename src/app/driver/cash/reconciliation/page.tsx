@@ -11,6 +11,7 @@ import { ArrowLeft, CheckCircle2, AlertTriangle, Scale } from 'lucide-react';
 import Link from 'next/link';
 import { calculateCashInHand } from '@/lib/finance-service';
 import { useMyExpenses, useMyHandovers, useMyRides } from '@/lib/db/use-my-entries';
+import { formatSar, formatSignedSar } from '@/lib/format';
 
 export default function CashReconciliationPage() {
   const router = useRouter();
@@ -76,7 +77,7 @@ export default function CashReconciliationPage() {
           <section className="bg-white dark:bg-zinc-900 rounded-2xl p-5 border border-zinc-200 dark:border-zinc-800 shadow-sm space-y-4">
             <div className="flex justify-between items-center pb-4 border-b dark:border-zinc-800">
               <span className="text-zinc-500 font-medium">Expected Cash</span>
-              <span className="text-xl font-bold">SAR {expectedCash.toLocaleString()}</span>
+              <span className="text-xl font-bold tabular-nums">{formatSar(expectedCash)}</span>
             </div>
 
             <div className="space-y-2 pt-2">
@@ -90,7 +91,7 @@ export default function CashReconciliationPage() {
                   required
                   value={actualCash}
                   onChange={(e) => setActualCash(e.target.value)}
-                  className="text-3xl h-16 pl-4 font-bold rounded-xl border-zinc-300 dark:border-zinc-700 focus-visible:ring-indigo-500 bg-zinc-50 dark:bg-zinc-950"
+                  className="text-3xl h-16 pl-4 font-bold rounded-xl border-zinc-300 dark:border-zinc-700 focus-visible:ring-navy bg-zinc-50 dark:bg-zinc-950"
                 />
                 <div className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-400 font-medium">
                   SAR
@@ -108,7 +109,7 @@ export default function CashReconciliationPage() {
               <div className="flex justify-between items-center">
                 <span className={`font-medium ${isBalanced ? 'text-emerald-800' : 'text-rose-800'}`}>Difference</span>
                 <span className={`text-xl font-bold ${isBalanced ? 'text-emerald-700' : 'text-rose-700'}`}>
-                  {difference > 0 ? '+' : ''}{difference.toFixed(2)} SAR
+                  {formatSignedSar(difference)}
                 </span>
               </div>
               
@@ -131,7 +132,7 @@ export default function CashReconciliationPage() {
           )}
 
           {!isBalanced && actualCash !== '' && !isNaN(Number(actualCash)) && (
-            <section className="bg-white dark:bg-zinc-900 rounded-2xl p-5 border border-zinc-200 dark:border-zinc-800 shadow-sm space-y-4 animate-in fade-in slide-in-from-top-2">
+            <section className="bg-white dark:bg-zinc-900 rounded-2xl p-5 border border-zinc-200 dark:border-zinc-800 shadow-sm space-y-4">
               <h2 className="font-semibold text-lg flex items-center gap-2 text-rose-600">
                 Action Required
               </h2>
@@ -178,7 +179,7 @@ export default function CashReconciliationPage() {
             <Button 
               type="submit" 
               disabled={isSubmitting || actualCash === '' || isNaN(Number(actualCash)) || (!isBalanced && (!reason || !explanation.trim()))}
-              className="w-full h-14 text-lg rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg gap-2 transition-all disabled:opacity-50 disabled:shadow-none"
+              className="w-full h-14 text-lg rounded-xl bg-navy hover:bg-navy-deep text-white shadow-lg gap-2 transition-all disabled:opacity-50 disabled:shadow-none"
             >
               <CheckCircle2 className="h-5 w-5" />
               Submit Reconciliation

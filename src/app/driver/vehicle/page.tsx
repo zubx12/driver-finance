@@ -30,11 +30,11 @@ export default function VehicleDetailsPage() {
       </header>
 
       <main className="flex-1 p-4 pb-24 space-y-6">
-        <div className="bg-indigo-600 rounded-2xl p-6 text-white shadow-md relative overflow-hidden">
+        <div className="bg-navy rounded-2xl p-6 text-white shadow-md relative overflow-hidden">
           <div className="absolute right-0 top-1/2 -translate-y-1/2 opacity-10"><Car className="h-48 w-48 -mr-10" /></div>
           <div className="relative z-10">
             <h2 className="text-2xl font-bold">{vehicleMake} {vehicleModel}</h2>
-            <p className="text-indigo-200 text-lg">{vehiclePlate}</p>
+            <p className="text-gold text-lg">{vehiclePlate}</p>
             <div className="mt-4">
               <span className="px-2.5 py-1 rounded-md bg-white/20 text-xs font-semibold">★ Primary Vehicle</span>
             </div>

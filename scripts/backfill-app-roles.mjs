@@ -6,12 +6,9 @@
  *
  * The role is NOT copied from user_metadata.role, because that field is
  * user-writable and may already have been tampered with. Instead:
- *   - linked to a row in `partners` -> 'partner'
  *   - linked to a row in `drivers`  -> 'driver'
  *   - listed in --admins            -> 'admin'
- *   - anything else                 -> no role (cannot use the app)
- * A user linked to both drivers and partners gets main role 'driver' and
- * roles ['driver', 'partner'] so they can use both portals (decision D6).
+ *   - anything else (including removed partner-only users) -> no role (cannot use the app)
  *
  * Usage (dry run, prints the plan):
  *   node --env-file=.env.local scripts/backfill-app-roles.mjs --admins owner@example.com
@@ -60,9 +57,8 @@ async function allUsers() {
   }
 }
 
-const [driverIds, partnerIds, users] = await Promise.all([
+const [driverIds, users] = await Promise.all([
   linkedIds('drivers'),
-  linkedIds('partners'),
   allUsers(),
 ]);
 
@@ -70,19 +66,12 @@ const foundAdmins = new Set();
 const rows = users.map((u) => {
   const email = (u.email ?? '').toLowerCase();
   const isDriver = driverIds.has(u.id);
-  const isPartner = partnerIds.has(u.id);
   let role = null;
   let roles = [];
   if (adminEmails.has(email)) {
     role = 'admin';
     roles = ['admin'];
     foundAdmins.add(email);
-  } else if (isDriver && isPartner) {
-    role = 'driver';
-    roles = ['driver', 'partner'];
-  } else if (isPartner) {
-    role = 'partner';
-    roles = ['partner'];
   } else if (isDriver) {
     role = 'driver';
     roles = ['driver'];

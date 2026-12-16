@@ -1,5 +1,6 @@
 'use client';
 import { riyadhToday } from '@/lib/dates';
+import { formatSar } from '@/lib/format';
 
 import { useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -47,12 +48,12 @@ export default function ExpensesHubPage() {
         
         {/* SUMMARY CARDS */}
         <div className="grid grid-cols-2 gap-3">
-          <Card className="border-indigo-600 bg-indigo-600 text-white shadow-md">
+          <Card className="border-navy bg-navy text-white shadow-md">
             <CardHeader className="p-3 pb-1">
-              <CardTitle className="text-xs font-medium text-indigo-200 uppercase tracking-wider">Today's Expenses</CardTitle>
+              <CardTitle className="text-xs font-medium text-gold uppercase tracking-wider">Today's Expenses</CardTitle>
             </CardHeader>
             <CardContent className="p-3 pt-0">
-              <div className="text-2xl font-bold">SAR {todayTotal.toLocaleString()}</div>
+              <div className="text-2xl font-bold tabular-nums">{formatSar(todayTotal)}</div>
             </CardContent>
           </Card>
           
@@ -61,7 +62,7 @@ export default function ExpensesHubPage() {
               <CardTitle className="text-xs font-medium text-zinc-500 uppercase tracking-wider">This Week</CardTitle>
             </CardHeader>
             <CardContent className="p-3 pt-0">
-              <div className="text-lg font-bold text-zinc-900 dark:text-zinc-100">SAR {weekTotal.toLocaleString()}</div>
+              <div className="text-lg font-bold tabular-nums text-zinc-900 dark:text-zinc-100">{formatSar(weekTotal)}</div>
             </CardContent>
           </Card>
 
@@ -70,7 +71,7 @@ export default function ExpensesHubPage() {
               <CardTitle className="text-xs font-medium text-zinc-500 uppercase tracking-wider">This Month</CardTitle>
             </CardHeader>
             <CardContent className="p-3 pt-0">
-              <div className="text-lg font-bold text-zinc-900 dark:text-zinc-100">SAR {monthTotal.toLocaleString()}</div>
+              <div className="text-lg font-bold tabular-nums text-zinc-900 dark:text-zinc-100">{formatSar(monthTotal)}</div>
             </CardContent>
           </Card>
 
@@ -79,7 +80,7 @@ export default function ExpensesHubPage() {
               <CardTitle className="text-xs font-medium text-rose-700 dark:text-rose-400 uppercase tracking-wider">Total Cash Impact</CardTitle>
             </CardHeader>
             <CardContent className="p-3 pt-0">
-              <div className="text-lg font-bold text-rose-700 dark:text-rose-500">SAR {cashExpensesTotal.toLocaleString()}</div>
+              <div className="text-lg font-bold tabular-nums text-rose-700 dark:text-rose-500">{formatSar(cashExpensesTotal)}</div>
             </CardContent>
           </Card>
         </div>
@@ -110,7 +111,7 @@ export default function ExpensesHubPage() {
                 return (
                   <Card 
                     key={exp.id} 
-                    className="border-zinc-200 dark:border-zinc-800 shadow-sm overflow-hidden active:scale-[0.98] transition-transform cursor-pointer"
+                    className="border-zinc-200 dark:border-zinc-800 shadow-sm overflow-hidden cursor-pointer"
                     onClick={() => setSelectedExpenseId(exp.id)}
                   >
                     <CardContent className="p-0">
@@ -128,7 +129,7 @@ export default function ExpensesHubPage() {
                         </div>
                         <div className="text-right">
                           <p className="font-bold text-zinc-900 dark:text-zinc-100">
-                            SAR {exp.amount.toFixed(2)}
+                            {formatSar(exp.amount)}
                           </p>
                           <p className="text-[10px] text-zinc-500 uppercase tracking-wider mt-0.5">
                             {exp.paymentSource}
@@ -138,7 +139,7 @@ export default function ExpensesHubPage() {
                       <div className={`px-4 py-2 text-xs flex justify-between items-center border-t dark:border-zinc-800 ${isCash ? 'bg-rose-50 dark:bg-rose-950/20' : 'bg-zinc-50 dark:bg-zinc-900/50'}`}>
                         <span className="font-medium text-zinc-500">Cash Impact:</span>
                         <span className={`font-bold ${isCash ? 'text-rose-600' : 'text-zinc-500'}`}>
-                          {isCash ? `-SAR ${exp.amount.toFixed(2)}` : 'SAR 0'}
+                          {isCash ? `−${formatSar(exp.amount)}` : 'SAR 0'}
                         </span>
                       </div>
                     </CardContent>
@@ -152,7 +153,7 @@ export default function ExpensesHubPage() {
 
       {/* EXPENSE DETAIL MODAL OVERLAY */}
       {selectedExpense && (
-        <div className="fixed inset-0 z-50 flex flex-col bg-zinc-50 dark:bg-zinc-950 animate-in slide-in-from-bottom-full">
+        <div className="fixed inset-0 z-50 flex flex-col bg-zinc-50 dark:bg-zinc-950">
           <header className="flex items-center justify-between h-14 px-4 border-b bg-white dark:bg-zinc-950 dark:border-zinc-800 shadow-sm">
             <h1 className="font-bold text-lg tracking-tight">Expense Detail</h1>
             <button onClick={() => setSelectedExpenseId(null)} className="p-2 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-900 text-zinc-500">
@@ -166,7 +167,7 @@ export default function ExpensesHubPage() {
                 <div>
                   <p className="text-xs text-zinc-500 font-medium mb-1">AMOUNT</p>
                   <div className="text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
-                    SAR {selectedExpense.amount.toFixed(2)}
+                    {formatSar(selectedExpense.amount)}
                   </div>
                 </div>
                 <div className={`px-3 py-1 rounded-full text-xs font-bold ${selectedExpense.paymentSource === 'Cash' ? 'bg-rose-100 text-rose-700' : 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'}`}>
@@ -177,7 +178,7 @@ export default function ExpensesHubPage() {
               <div className="p-5 space-y-4 text-sm divide-y dark:divide-zinc-800">
                 <div className="flex justify-between pb-4">
                   <span className="text-zinc-500">ID</span>
-                  <span className="font-mono text-xs text-zinc-400">{selectedExpense.id}</span>
+                  <span className="text-xs text-zinc-400">{selectedExpense.id}</span>
                 </div>
                 <div className="flex justify-between py-4">
                   <span className="text-zinc-500">Date & Time</span>
@@ -203,7 +204,7 @@ export default function ExpensesHubPage() {
                 <div className="flex justify-between pt-4 pb-2">
                   <span className="text-zinc-500 font-semibold">Cash Impact</span>
                   <span className={`font-bold ${selectedExpense.paymentSource === 'Cash' ? 'text-rose-600' : 'text-zinc-500'}`}>
-                    {selectedExpense.paymentSource === 'Cash' ? `-SAR ${selectedExpense.amount.toFixed(2)}` : 'SAR 0.00'}
+                    {selectedExpense.paymentSource === 'Cash' ? `−${formatSar(selectedExpense.amount)}` : 'SAR 0'}
                   </span>
                 </div>
                 <div className="flex justify-between pt-4 pb-2">
