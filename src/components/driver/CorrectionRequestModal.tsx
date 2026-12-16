@@ -61,10 +61,10 @@ export function CorrectionRequestModal({
         {/* Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Flag className="h-5 w-5 text-amber-500" />
-            <h2 className="text-base font-semibold">Request Correction</h2>
+            <Flag className="h-5 w-5 text-warning" />
+            <h2 className="text-base font-bold">Ask Office to Fix</h2>
           </div>
-          <button onClick={onClose} className="text-zinc-400 hover:text-zinc-600">
+          <button onClick={onClose} className="text-zinc-400 hover:text-zinc-600 cursor-pointer">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -73,7 +73,7 @@ export function CorrectionRequestModal({
         <div className="bg-zinc-50 dark:bg-zinc-800 rounded-xl p-3 text-sm space-y-1">
           <div className="flex justify-between">
             <span className="text-zinc-500 capitalize">{recordType}</span>
-            <span className="font-semibold">{formatSar(recordAmount)}</span>
+            <span className="font-bold tabular-nums">{formatSar(recordAmount)}</span>
           </div>
           <div className="text-xs text-zinc-400">{recordDate}</div>
         </div>
@@ -81,21 +81,21 @@ export function CorrectionRequestModal({
         {stage === 'form' && (
           <>
             <div className="space-y-2">
-              <label className="text-sm font-medium">Why does this need correction?</label>
+              <label className="text-sm font-medium">What is wrong?</label>
               <textarea
                 value={reason}
                 onChange={e => setReason(e.target.value)}
-                placeholder="Describe the issue clearly (e.g., wrong amount, wrong date)…"
-                rows={4}
+                placeholder="Write the right amount or note"
+                rows={3}
                 className="w-full text-sm border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-3 bg-white dark:bg-zinc-800 resize-none focus:outline-none focus:ring-2 focus:ring-navy"
               />
             </div>
             <Button
-              className="w-full bg-amber-500 hover:bg-amber-600 text-white rounded-xl"
+              className="w-full h-12 bg-navy hover:bg-navy-deep text-white rounded-xl font-bold"
               disabled={!reason.trim()}
               onClick={submit}
             >
-              Submit Request
+              Send to Office
             </Button>
           </>
         )}
@@ -103,16 +103,16 @@ export function CorrectionRequestModal({
         {stage === 'submitting' && (
           <div className="flex items-center justify-center py-8 gap-3 text-zinc-500">
             <Loader2 className="h-5 w-5 animate-spin" />
-            Submitting…
+            Sending…
           </div>
         )}
 
         {stage === 'success' && (
-          <div className="flex flex-col items-center py-8 gap-3 text-emerald-600">
+          <div className="flex flex-col items-center py-8 gap-3 text-success">
             <CheckCircle2 className="h-10 w-10" />
-            <p className="font-semibold">Request submitted!</p>
-            <p className="text-sm text-zinc-400 text-center">
-              Admin will review and resolve it. You'll be notified once resolved.
+            <p className="font-bold">Sent to office</p>
+            <p className="text-sm text-zinc-500 text-center">
+              Office will check and fix it.
             </p>
             <Button variant="outline" onClick={onClose} className="mt-2 rounded-xl">Done</Button>
           </div>

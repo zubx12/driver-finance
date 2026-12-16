@@ -58,11 +58,11 @@ export default function DriverLoginPage() {
   return (
     <LoginShell
       icon={Car}
-      headline="Driver Daily Log & Wallet"
-      description="Log daily rides offline or online, upload receipt photos, record cash handovers, and check monthly statements."
-      portalLabel="DRIVER PORTAL"
+      headline="Driver App"
+      description="Add daily rides, receipt photos, and office cash handovers."
+      portalLabel="DRIVER LOGIN"
       formTitle="Driver Sign In"
-      formSubtitle="Enter the username and password assigned by your admin."
+      formSubtitle="Enter your username and password."
     >
       <form onSubmit={handleLogin} className="space-y-6">
         <div className="space-y-2">
@@ -76,13 +76,12 @@ export default function DriverLoginPage() {
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="e.g. ahmed_driver"
+              placeholder="ahmed"
               required
               autoComplete="username"
               className="w-full h-12 pl-11 pr-4 bg-surface border border-line rounded-lg text-ink focus:outline-none focus:ring-2 focus:ring-navy/25 focus:border-navy"
             />
           </div>
-          <p className="text-xs text-ink-soft">Use the username your admin provided for the Driver App.</p>
         </div>
 
         <div className="space-y-2">

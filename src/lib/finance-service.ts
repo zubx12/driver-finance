@@ -1,6 +1,7 @@
 import { LocalRide, LocalExpense, LocalCashHandover } from './db/dexie';
 
-export const INITIAL_OPENING_CASH = 500; // As requested in the mock data example
+// New drivers start with SAR 0 cash in hand; past month balances are tracked in monthly settlements.
+export const INITIAL_OPENING_CASH = 0;
 
 /**
  * Cash in Hand = Opening Cash + Cash Ride Revenue - Cash Expenses - Cash Handovers
@@ -12,15 +13,14 @@ export function calculateCashInHand(
   handovers: LocalCashHandover[]
 ): number {
   const cashRidesTotal = rides
-    .filter(r => r.revenueType === 'CASH')
+    .filter((r) => r.revenueType === 'CASH')
     .reduce((sum, r) => sum + r.amount, 0);
 
   const cashExpensesTotal = expenses
-    .filter(e => e.paymentSource === 'Cash')
+    .filter((e) => e.paymentSource === 'Cash')
     .reduce((sum, e) => sum + e.amount, 0);
 
-  const handoversTotal = handovers
-    .reduce((sum, h) => sum + h.amount, 0);
+  const handoversTotal = handovers.reduce((sum, h) => sum + h.amount, 0);
 
   return INITIAL_OPENING_CASH + cashRidesTotal - cashExpensesTotal - handoversTotal;
 }
@@ -31,25 +31,25 @@ export function calculateTotalRevenue(rides: LocalRide[]): number {
 
 export function calculateCashRevenue(rides: LocalRide[]): number {
   return rides
-    .filter(r => r.revenueType === 'CASH')
+    .filter((r) => r.revenueType === 'CASH')
     .reduce((sum, r) => sum + r.amount, 0);
 }
 
 export function calculateVoucherRevenue(rides: LocalRide[]): number {
   return rides
-    .filter(r => r.revenueType === 'VOUCHER')
+    .filter((r) => r.revenueType === 'VOUCHER')
     .reduce((sum, r) => sum + r.amount, 0);
 }
 
 export function calculateOutstandingVouchers(rides: LocalRide[]): number {
   return rides
-    .filter(r => r.revenueType === 'VOUCHER' && r.paymentStatus !== 'Collected')
+    .filter((r) => r.revenueType === 'VOUCHER' && r.paymentStatus !== 'Collected')
     .reduce((sum, r) => sum + r.amount, 0);
 }
 
 export function calculateCashExpenses(expenses: LocalExpense[]): number {
   return expenses
-    .filter(e => e.paymentSource === 'Cash')
+    .filter((e) => e.paymentSource === 'Cash')
     .reduce((sum, e) => sum + e.amount, 0);
 }
 
@@ -59,7 +59,7 @@ export function calculateTotalExpenses(expenses: LocalExpense[]): number {
 
 export function calculateNonCashExpenses(expenses: LocalExpense[]): number {
   return expenses
-    .filter(e => e.paymentSource !== 'Cash')
+    .filter((e) => e.paymentSource !== 'Cash')
     .reduce((sum, e) => sum + e.amount, 0);
 }
 
@@ -67,16 +67,22 @@ export function calculateTotalHandovers(handovers: LocalCashHandover[]): number 
   return handovers.reduce((sum, h) => sum + h.amount, 0);
 }
 
+interface AdvanceSummary {
+  amount: number;
+  recoveredAmount: number;
+  outstandingAmount: number;
+}
+
 // ADVANCE CALCULATIONS
-export function calculateTotalAdvances(advances: any[]): number {
+export function calculateTotalAdvances(advances: AdvanceSummary[]): number {
   return advances.reduce((sum, a) => sum + a.amount, 0);
 }
 
-export function calculateRecoveredAdvances(advances: any[]): number {
+export function calculateRecoveredAdvances(advances: AdvanceSummary[]): number {
   return advances.reduce((sum, a) => sum + a.recoveredAmount, 0);
 }
 
-export function calculateOutstandingAdvances(advances: any[]): number {
+export function calculateOutstandingAdvances(advances: AdvanceSummary[]): number {
   return advances.reduce((sum, a) => sum + a.outstandingAmount, 0);
 }
 
@@ -97,66 +103,65 @@ export function generateLedger(
   expenses: LocalExpense[],
   handovers: LocalCashHandover[]
 ): LedgerEntry[] {
-  let entries: Omit<LedgerEntry, 'runningBalance'>[] = [];
+  const entries: Omit<LedgerEntry, 'runningBalance'>[] = [];
 
-  // Add initial opening cash (using an old date to put it first)
-  entries.push({
-    id: 'opening-cash',
-    date: '2026-01-01',
-    timestamp: 0,
-    type: 'Opening',
-    description: 'Opening Cash',
-    amount: INITIAL_OPENING_CASH,
-    isPositive: true,
-  });
-
-  rides.filter(r => r.revenueType === 'CASH').forEach(r => {
+  if (INITIAL_OPENING_CASH !== 0) {
     entries.push({
-      id: r.id,
-      date: r.date,
-      timestamp: r.createdAt,
-      type: 'Cash Ride',
-      description: 'Cash Ride',
-      amount: r.amount,
+      id: 'opening-cash',
+      date: '2026-01-01',
+      timestamp: 0,
+      type: 'Opening',
+      description: 'Opening Cash',
+      amount: INITIAL_OPENING_CASH,
       isPositive: true,
     });
-  });
+  }
 
-  expenses.filter(e => e.paymentSource === 'Cash').forEach(e => {
-    entries.push({
-      id: e.id,
-      date: e.date,
-      timestamp: e.createdAt,
-      type: 'Expense',
-      description: e.category,
-      amount: e.amount,
-      isPositive: false,
+  rides
+    .filter((r) => r.revenueType === 'CASH')
+    .forEach((r) => {
+      entries.push({
+        id: r.id,
+        date: r.date,
+        timestamp: r.createdAt,
+        type: 'Cash Ride',
+        description: 'Cash Ride',
+        amount: r.amount,
+        isPositive: true,
+      });
     });
-  });
 
-  handovers.forEach(h => {
+  expenses
+    .filter((e) => e.paymentSource === 'Cash')
+    .forEach((e) => {
+      entries.push({
+        id: e.id,
+        date: e.date,
+        timestamp: e.createdAt,
+        type: 'Expense',
+        description: e.category,
+        amount: e.amount,
+        isPositive: false,
+      });
+    });
+
+  handovers.forEach((h) => {
     entries.push({
       id: h.id,
       date: h.date,
       timestamp: h.createdAt,
       type: 'Handover',
-      description: `Handed to ${h.handedTo}`,
+      description: `Given to ${h.handedTo}`,
       amount: h.amount,
       isPositive: false,
     });
   });
 
-  // Sort by timestamp
   entries.sort((a, b) => a.timestamp - b.timestamp);
 
-  // Calculate running balance
   let currentBalance = 0;
-  return entries.map(entry => {
-    if (entry.isPositive) {
-      currentBalance += entry.amount;
-    } else {
-      currentBalance -= entry.amount;
-    }
+  return entries.map((entry) => {
+    currentBalance += entry.isPositive ? entry.amount : -entry.amount;
     return {
       ...entry,
       runningBalance: currentBalance,

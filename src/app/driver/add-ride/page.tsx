@@ -1,26 +1,30 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { ArrowLeft, CheckCircle2, Camera, Image as ImageIcon, Wallet, FileText } from 'lucide-react';
 import { db } from '@/lib/db/dexie';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { ArrowLeft, CheckCircle2, Camera, Image as ImageIcon, Car, Lock, Building } from 'lucide-react';
-import Link from 'next/link';
 import { useDriver } from '@/contexts/DriverContext';
+import { useToast } from '@/components/ui/ToastProvider';
 
 export default function AddRidePage() {
   const router = useRouter();
-  const { driverId, vehicleId, vehicleMake, vehicleModel, vehiclePlate } = useDriver();
-  
+  const toast = useToast();
+  const { driverId, vehicleId } = useDriver();
+
   const [revenueType, setRevenueType] = useState<'CASH' | 'VOUCHER'>('CASH');
   const [revenue, setRevenue] = useState('');
   const [imagePreview, setImagePreview] = useState<string | null>(null);
-  
+
   // Voucher fields
   const [payerId, setPayerId] = useState('');
+  const [addingPayer, setAddingPayer] = useState(false);
+  const [newPayerName, setNewPayerName] = useState('');
   const [voucherReference, setVoucherReference] = useState('');
   const [notes, setNotes] = useState('');
 
@@ -31,284 +35,270 @@ export default function AddRidePage() {
 
   const handleImageCapture = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setImagePreview(reader.result as string);
-      };
-      reader.readAsDataURL(file);
-    }
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setImagePreview(reader.result as string);
+    };
+    reader.readAsDataURL(file);
   };
 
-  const isFormValid = () => {
-    if (!revenue || isNaN(Number(revenue))) return false;
-    
-    if (revenueType === 'VOUCHER') {
-      if (!payerId) return false;
-    }
-    
-    return true;
+  const handleAddPayer = async () => {
+    const trimmed = newPayerName.trim();
+    if (!trimmed) return;
+    const newPayer = {
+      id: crypto.randomUUID(),
+      name: trimmed,
+      type: 'Organization' as const,
+      createdAt: Date.now(),
+    };
+    await db.payers.add(newPayer);
+    setPayerId(newPayer.id);
+    setNewPayerName('');
+    setAddingPayer(false);
   };
+
+  const amountNum = Number(revenue);
+  const isFormValid =
+    revenue.trim() !== '' &&
+    !Number.isNaN(amountNum) &&
+    amountNum > 0 &&
+    (revenueType !== 'VOUCHER' || Boolean(payerId));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isFormValid()) return;
-    
-    setIsSubmitting(true);
-    
-    const now = Date.now();
-    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Riyadh' });
-    const time = new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' });
-    
-    const rideId = crypto.randomUUID();
-    const ride = {
-      id: rideId,
-      date: today,
-      time: time,
-      amount: Number(revenue),
-      revenueType: revenueType,
-      paymentStatus: revenueType === 'CASH' ? 'Received' as const : 'Outstanding' as const,
-      payerId: revenueType === 'VOUCHER' ? payerId : undefined,
-      voucherReference: revenueType === 'VOUCHER' ? voucherReference : undefined,
-      notes: notes,
-      evidenceImageBase64: imagePreview || undefined,
-      // Recorded now so the ride uploads under this driver and this vehicle even
-      // if the phone syncs after a reassignment or another driver signs in.
-      driverId,
-      vehicleId: vehicleId ?? undefined,
-      syncStatus: 'pending' as const,
-      createdAt: now,
-    };
+    if (!isFormValid) return;
 
-    await db.rides.add(ride);
-    
-    // Trigger immediate sync so the ride appears in admin panel right away
-    import('@/lib/sync/sync-engine').then(({ runSync }) => runSync()).catch(() => {});
-    
-    setIsSubmitting(false);
-    router.push('/driver');
+    setIsSubmitting(true);
+    try {
+      const now = Date.now();
+      const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Riyadh' });
+      const time = new Date().toLocaleTimeString('en-US', {
+        hour12: false,
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+
+      const ride = {
+        id: crypto.randomUUID(),
+        date: today,
+        time,
+        amount: amountNum,
+        revenueType,
+        paymentStatus: revenueType === 'CASH' ? ('Received' as const) : ('Outstanding' as const),
+        payerId: revenueType === 'VOUCHER' ? payerId : undefined,
+        voucherReference: revenueType === 'VOUCHER' ? voucherReference.trim() || undefined : undefined,
+        notes: notes.trim() || undefined,
+        evidenceImageBase64: imagePreview || undefined,
+        driverId,
+        vehicleId: vehicleId ?? undefined,
+        syncStatus: 'pending' as const,
+        createdAt: now,
+      };
+
+      await db.rides.add(ride);
+      import('@/lib/sync/sync-engine').then(({ runSync }) => runSync()).catch(() => {});
+      toast.success('Ride saved');
+      router.push('/driver');
+    } catch {
+      toast.error('Could not save ride');
+      setIsSubmitting(false);
+    }
   };
 
   return (
-    <div className="flex flex-col min-h-screen bg-zinc-50 dark:bg-zinc-950">
-      <header className="flex items-center h-14 px-4 border-b bg-white dark:bg-zinc-950 dark:border-zinc-800 sticky top-0 z-10 shadow-sm">
-        <Link href="/driver" className="mr-4 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100">
-          <ArrowLeft className="h-5 w-5" />
+    <div className="flex flex-col min-h-screen bg-canvas dark:bg-zinc-950">
+      <header className="flex items-center h-14 px-4 border-b border-line bg-surface dark:bg-zinc-950 sticky top-0 z-10">
+        <Link href="/driver" className="mr-3 p-1 text-ink-soft hover:text-ink">
+          <ArrowLeft className="h-6 w-6" />
         </Link>
-        <h1 className="font-bold text-lg tracking-tight">Log a Trip</h1>
+        <h1 className="font-bold text-lg text-ink">Add Ride</h1>
       </header>
 
-      <main className="flex-1 p-4 pb-32">
-        <form onSubmit={handleSubmit} className="space-y-6">
-          
-          {/* VEHICLE INFO */}
-          <div className="flex items-center gap-3 p-3 rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
-            <div className="bg-white dark:bg-zinc-800 p-2 rounded-lg shadow-sm">
-              <Car className="h-5 w-5 text-zinc-600 dark:text-zinc-400" />
-            </div>
-            <div className="flex-1">
-              <p className="text-xs text-zinc-500 uppercase tracking-wider font-semibold">Active Vehicle</p>
-              <p className="font-medium text-sm leading-none mt-1">{vehicleMake} {vehicleModel} • {vehiclePlate}</p>
-            </div>
-            <div className="px-2">
-              <Lock className="h-4 w-4 text-zinc-400" />
-            </div>
+      <main className="flex-1 p-4 pb-28">
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {/* 1. Payment Type */}
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => setRevenueType('CASH')}
+              className={`flex flex-col items-center justify-center gap-1.5 h-20 rounded-2xl border-2 font-bold text-base cursor-pointer ${
+                revenueType === 'CASH'
+                  ? 'border-navy bg-navy text-white'
+                  : 'border-line bg-surface text-ink-soft hover:border-navy/40'
+              }`}
+            >
+              <Wallet className={`h-6 w-6 ${revenueType === 'CASH' ? 'text-gold' : ''}`} strokeWidth={2} />
+              Cash
+            </button>
+            <button
+              type="button"
+              onClick={() => setRevenueType('VOUCHER')}
+              className={`flex flex-col items-center justify-center gap-1.5 h-20 rounded-2xl border-2 font-bold text-base cursor-pointer ${
+                revenueType === 'VOUCHER'
+                  ? 'border-navy bg-navy text-white'
+                  : 'border-line bg-surface text-ink-soft hover:border-navy/40'
+              }`}
+            >
+              <FileText className={`h-6 w-6 ${revenueType === 'VOUCHER' ? 'text-gold' : ''}`} strokeWidth={2} />
+              Voucher
+            </button>
           </div>
 
-          {/* REVENUE TYPE SEGMENTED CONTROL */}
-          <section className="bg-white dark:bg-zinc-900 rounded-2xl p-2 border border-zinc-200 dark:border-zinc-800 shadow-sm">
-            <div className="flex bg-zinc-100 dark:bg-zinc-800 p-1 rounded-xl">
-              <button
-                type="button"
-                onClick={() => setRevenueType('CASH')}
-                className={`flex-1 py-3 text-sm font-semibold rounded-lg transition-all ${
-                  revenueType === 'CASH' 
-                    ? 'bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100' 
-                    : 'text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300'
-                }`}
-              >
-                CASH RIDE
-              </button>
-              <button
-                type="button"
-                onClick={() => setRevenueType('VOUCHER')}
-                className={`flex-1 py-3 text-sm font-semibold rounded-lg transition-all ${
-                  revenueType === 'VOUCHER' 
-                    ? 'bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100' 
-                    : 'text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300'
-                }`}
-              >
-                VOUCHER RIDE
-              </button>
+          {/* 2. Amount */}
+          <section className="bg-surface dark:bg-zinc-900 rounded-2xl p-4 border border-line space-y-2">
+            <Label htmlFor="revenue" className="text-sm font-semibold text-ink">
+              Amount *
+            </Label>
+            <div className="relative">
+              <Input
+                id="revenue"
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min="0"
+                placeholder="0"
+                required
+                autoFocus
+                value={revenue}
+                onChange={(e) => setRevenue(e.target.value)}
+                className="text-3xl h-16 pl-4 pr-14 font-bold rounded-xl tabular-nums"
+              />
+              <span className="absolute right-4 top-1/2 -translate-y-1/2 text-sm font-bold text-ink-soft">
+                SAR
+              </span>
             </div>
           </section>
 
-          {/* REVENUE AMOUNT */}
-          <section className="bg-white dark:bg-zinc-900 rounded-2xl p-5 border border-zinc-200 dark:border-zinc-800 shadow-sm space-y-4">
-            <h2 className="font-semibold text-lg flex items-center gap-2">
-              Revenue Amount
-            </h2>
-            <div className="space-y-2">
-              <div className="relative">
-                <Input
-                  id="revenue"
-                  type="number"
-                  step="0.01"
-                  placeholder="0.00"
-                  required
-                  value={revenue}
-                  onChange={(e) => setRevenue(e.target.value)}
-                  className="text-3xl h-16 pl-4 font-bold rounded-xl border-zinc-300 dark:border-zinc-700 focus-visible:ring-navy"
-                />
-                <div className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-400 font-medium">
-                  SAR
-                </div>
-              </div>
-            </div>
-
-            {revenueType === 'CASH' && (
-              <div className="mt-4 p-3 bg-emerald-50 dark:bg-emerald-950/30 rounded-xl border border-emerald-100 dark:border-emerald-900 flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-emerald-800 dark:text-emerald-300">Payment Status</p>
-                  <p className="text-xs text-emerald-600 dark:text-emerald-400">This will increase your Cash in Hand.</p>
-                </div>
-                <div className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-bold bg-emerald-100 dark:bg-emerald-900/50 px-2 py-1 rounded">
-                  <CheckCircle2 className="w-4 h-4" /> Received
-                </div>
-              </div>
-            )}
-          </section>
-
-          {/* VOUCHER SPECIFIC FIELDS */}
+          {/* 3. Voucher Details (only when Voucher selected) */}
           {revenueType === 'VOUCHER' && (
-            <section className="bg-white dark:bg-zinc-900 rounded-2xl p-5 border border-zinc-200 dark:border-zinc-800 shadow-sm space-y-4">
-              <div className="flex justify-between items-center">
-                <h2 className="font-semibold text-lg flex items-center gap-2">
-                  <Building className="w-5 h-5" /> Voucher Details
-                </h2>
-                <span className="text-xs font-bold text-rose-600 uppercase tracking-wider bg-rose-50 dark:bg-rose-500/10 px-2 py-1 rounded">Required</span>
-              </div>
-              
+            <section className="bg-surface dark:bg-zinc-900 rounded-2xl p-4 border border-line space-y-4">
               <div className="space-y-2">
-                <Label htmlFor="payerId" className="text-zinc-500">Paying Organization *</Label>
+                <Label htmlFor="payerId" className="text-sm font-semibold text-ink">
+                  Company / Payer *
+                </Label>
                 <select
                   id="payerId"
                   value={payerId}
                   onChange={(e) => {
                     if (e.target.value === 'ADD_NEW') {
-                      // Simulating adding new payer
-                      const name = prompt('Enter new payer name:');
-                      if (name) {
-                        const newPayer = { id: crypto.randomUUID(), name, type: 'Organization' as const, createdAt: Date.now() };
-                        db.payers.add(newPayer);
-                        setPayerId(newPayer.id);
-                      }
+                      setAddingPayer(true);
                     } else {
+                      setAddingPayer(false);
                       setPayerId(e.target.value);
                     }
                   }}
-                  required={revenueType === 'VOUCHER'}
-                  className="flex h-12 w-full rounded-xl border border-zinc-300 bg-transparent px-3 py-1 text-base shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-navy dark:border-zinc-700 dark:bg-zinc-950"
+                  required
+                  className="flex h-12 w-full rounded-xl border border-line bg-surface px-3 text-base text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy/25 dark:bg-zinc-950"
                 >
-                  <option value="" disabled>Select Payer</option>
-                  {payers.map(p => (
-                    <option key={p.id} value={p.id}>{p.name}</option>
+                  <option value="" disabled>
+                    Choose company
+                  </option>
+                  {payers.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
                   ))}
-                  <option value="ADD_NEW">+ Add New Payer</option>
+                  <option value="ADD_NEW">+ Add new company</option>
                 </select>
+
+                {addingPayer && (
+                  <div className="flex gap-2 pt-1">
+                    <Input
+                      type="text"
+                      placeholder="Company name"
+                      value={newPayerName}
+                      onChange={(e) => setNewPayerName(e.target.value)}
+                      className="h-11 rounded-xl flex-1"
+                    />
+                    <Button type="button" onClick={handleAddPayer} className="h-11 px-4 rounded-xl bg-navy text-white">
+                      Add
+                    </Button>
+                  </div>
+                )}
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="voucherRef" className="text-zinc-500">Voucher Reference</Label>
+              <div className="space-y-1.5">
+                <Label htmlFor="voucherRef" className="text-sm font-medium text-ink-soft">
+                  Voucher # (Optional)
+                </Label>
                 <Input
                   id="voucherRef"
                   type="text"
-                  placeholder="e.g. VOUCH-12345"
+                  placeholder="12345"
                   value={voucherReference}
                   onChange={(e) => setVoucherReference(e.target.value)}
                   className="h-12 rounded-xl"
                 />
               </div>
-
-              <div className="mt-4 p-3 bg-amber-50 dark:bg-amber-950/30 rounded-xl border border-amber-100 dark:border-amber-900 flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-amber-800 dark:text-amber-300">Payment Status</p>
-                  <p className="text-xs text-amber-600 dark:text-amber-400">Does not increase Cash in Hand.</p>
-                </div>
-                <div className="text-amber-600 dark:text-amber-400 font-bold bg-amber-100 dark:bg-amber-900/50 px-2 py-1 rounded">
-                  Outstanding
-                </div>
-              </div>
             </section>
           )}
 
-          {/* NOTES & EVIDENCE */}
-          <section className="bg-white dark:bg-zinc-900 rounded-2xl p-5 border border-zinc-200 dark:border-zinc-800 shadow-sm space-y-4">
-            <h2 className="font-semibold text-lg flex items-center gap-2">
-              Additional Info
-            </h2>
-            <div className="space-y-2">
-              <Label htmlFor="notes" className="text-zinc-500">Notes (Optional)</Label>
+          {/* 4. Optional Note & Photo */}
+          <section className="bg-surface dark:bg-zinc-900 rounded-2xl p-4 border border-line space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="notes" className="text-sm font-medium text-ink-soft">
+                Note (Optional)
+              </Label>
               <Input
                 id="notes"
                 type="text"
-                placeholder="Route, passenger count, etc."
+                placeholder="Trip note"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 className="h-12 rounded-xl"
               />
             </div>
 
-            <div className="pt-2">
-              <Label className="text-zinc-500 mb-2 block">Receipt / Evidence (Optional)</Label>
-              <input 
-                type="file" 
-                accept="image/*" 
-                capture="environment" 
-                className="hidden" 
+            <div>
+              <Label className="text-sm font-medium text-ink-soft mb-2 block">
+                Photo (Optional)
+              </Label>
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
                 ref={fileInputRef}
                 onChange={handleImageCapture}
               />
-              
+
               {!imagePreview ? (
-                <div 
+                <button
+                  type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="flex flex-col items-center justify-center border-2 border-dashed border-zinc-300 dark:border-zinc-700 rounded-xl h-32 bg-zinc-50 dark:bg-zinc-950 cursor-pointer hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors"
+                  className="w-full flex items-center justify-center gap-2 border-2 border-dashed border-line rounded-xl h-16 bg-canvas text-sm font-semibold text-navy dark:text-gold hover:border-navy/40 cursor-pointer"
                 >
-                  <Camera className="h-6 w-6 text-zinc-400 mb-2" />
-                  <span className="text-sm font-medium text-navy dark:text-gold">Tap to attach</span>
-                </div>
+                  <Camera className="h-5 w-5" />
+                  Tap to add photo
+                </button>
               ) : (
-                <div className="relative rounded-xl overflow-hidden border dark:border-zinc-800 shadow-sm">
-                  <img src={imagePreview} alt="Receipt preview" className="w-full h-48 object-cover" />
-                  <Button 
-                    type="button" 
-                    variant="secondary" 
+                <div className="relative rounded-xl overflow-hidden border border-line">
+                  <img src={imagePreview} alt="Ride photo" className="w-full h-40 object-cover" />
+                  <Button
+                    type="button"
+                    variant="secondary"
                     size="sm"
-                    className="absolute bottom-2 right-2 shadow-md bg-white/90 text-zinc-900 hover:bg-white"
+                    className="absolute bottom-2 right-2 bg-white text-ink"
                     onClick={() => fileInputRef.current?.click()}
                   >
-                    <ImageIcon className="h-4 w-4 mr-2" /> Retake
+                    <ImageIcon className="h-4 w-4 mr-1.5" /> Change
                   </Button>
                 </div>
               )}
             </div>
           </section>
 
-          {/* FIXED SUBMIT BUTTON */}
-          <div className="fixed bottom-16 left-0 right-0 p-4 bg-white/80 dark:bg-zinc-950/80 backdrop-blur-md border-t dark:border-zinc-800 z-40">
-            <Button 
-              type="submit" 
-              disabled={isSubmitting || !isFormValid()}
-              className="w-full h-14 text-lg rounded-xl bg-navy hover:bg-navy-deep text-white shadow-lg gap-2 transition-all disabled:opacity-50 disabled:shadow-none"
-            >
-              <CheckCircle2 className="h-5 w-5" />
-              Save Trip
-            </Button>
-          </div>
+          <Button
+            type="submit"
+            disabled={isSubmitting || !isFormValid}
+            className="w-full h-14 text-base font-bold rounded-xl bg-navy hover:bg-navy-deep text-white gap-2 disabled:opacity-50"
+          >
+            <CheckCircle2 className="h-5 w-5" />
+            {isSubmitting ? 'Saving…' : 'Save Ride'}
+          </Button>
         </form>
       </main>
     </div>
   );
 }
-

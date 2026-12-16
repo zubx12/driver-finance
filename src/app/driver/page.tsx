@@ -2,12 +2,18 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useLiveQuery } from 'dexie-react-hooks';
-import { db } from '@/lib/db/dexie';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { PlusCircle, Receipt, Car, Wallet, FileText, ArrowDownToLine, ArrowUpFromLine, Users, AlertTriangle, ShieldAlert } from 'lucide-react';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  PlusCircle,
+  Receipt,
+  Car,
+  Wallet,
+  FileText,
+  AlertTriangle,
+  ShieldAlert,
+  ChevronRight,
+  ArrowUpFromLine,
+} from 'lucide-react';
+import { Card, CardContent } from '@/components/ui/card';
 import { useDriver } from '@/contexts/DriverContext';
 import { useMyExpenses, useMyHandovers, useMyRides } from '@/lib/db/use-my-entries';
 import { createClient } from '@/lib/supabase/client';
@@ -16,12 +22,8 @@ import { formatSar } from '@/lib/format';
 import {
   calculateCashInHand,
   calculateTotalRevenue,
-  calculateCashRevenue,
-  calculateVoucherRevenue,
   calculateTotalExpenses,
-  calculateCashExpenses,
   calculateOutstandingVouchers,
-  calculateOutstandingAdvances,
 } from '@/lib/finance-service';
 
 interface DriverReminder {
@@ -35,8 +37,8 @@ interface DriverReminder {
 }
 
 export default function DriverDashboard() {
-  const { driverId, driverName, vehicleMake, vehicleModel, vehiclePlate, vehicleId, loading } = useDriver();
-  const [period, setPeriod] = useState('Today');
+  const { driverId, driverName, vehicleMake, vehicleModel, vehiclePlate, vehicleId, loading } =
+    useDriver();
   const [serverReminders, setServerReminders] = useState<DriverReminder[]>([]);
 
   useEffect(() => {
@@ -49,116 +51,114 @@ export default function DriverDashboard() {
           setServerReminders(data as DriverReminder[]);
         }
       });
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [driverId]);
 
-  const allRides     = useMyRides() ?? [];
-  const allExpenses  = useMyExpenses() ?? [];
+  const allRides = useMyRides() ?? [];
+  const allExpenses = useMyExpenses() ?? [];
   const allHandovers = useMyHandovers() ?? [];
-  const allAdvances  = useLiveQuery(() => db.advances.toArray(), [], []);
 
-  const filterByPeriod = (itemDate: string) => {
-    const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Riyadh' });
-    const d = new Date(itemDate);
-    const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Riyadh' }));
-    switch (period) {
-      case 'Today':      return itemDate === todayStr;
-      case 'This Week':  return d >= new Date(now.getTime() - 7 * 86400000);
-      case 'This Month': return d >= new Date(now.getFullYear(), now.getMonth(), 1);
-      case 'This Year':  return d >= new Date(now.getFullYear(), 0, 1);
-      default:           return true;
-    }
-  };
+  const todayStr = riyadhToday();
+  const todayRides = allRides.filter((r) => r.date === todayStr);
+  const todayExpenses = allExpenses.filter((e) => e.date === todayStr);
 
-  const filteredRides    = allRides.filter(r => filterByPeriod(r.date));
-  const filteredExpenses = allExpenses.filter(e => filterByPeriod(e.date));
-
-  const cashInHand        = calculateCashInHand(allRides, allExpenses, allHandovers);
-  const totalRevenue      = calculateTotalRevenue(filteredRides);
-  const cashRevenue       = calculateCashRevenue(filteredRides);
-  const voucherRevenue    = calculateVoucherRevenue(filteredRides);
-  const totalExpenses     = calculateTotalExpenses(filteredExpenses);
-  const cashExpenses      = calculateCashExpenses(filteredExpenses);
+  const cashInHand = calculateCashInHand(allRides, allExpenses, allHandovers);
+  const todayRevenue = calculateTotalRevenue(todayRides);
+  const todayExpenseTotal = calculateTotalExpenses(todayExpenses);
   const voucherOutstanding = calculateOutstandingVouchers(allRides);
-  const advanceOutstanding = calculateOutstandingAdvances(allAdvances);
 
-  // If the driver already logged an offline/synced ride in the last 2 days locally, hide stale ride reminders.
-  const recentCutoff = addDays(riyadhToday(), -2);
+  // Hide stale missing-ride alerts if the driver already logged locally in the last 2 days.
+  const recentCutoff = addDays(todayStr, -2);
   const hasRecentLocalRide = allRides.some((r) => r.date >= recentCutoff);
   const activeReminders = serverReminders.filter((r) => {
     if ((r.code === 'NO_RIDES_3D' || r.code === 'NO_RIDES_5D') && hasRecentLocalRide) return false;
     return true;
   });
+
   const missingReceiptLocal = allExpenses.filter(
-    (e) => e.syncStatus === 'failed' || (e.syncStatus === 'pending' && !e.receiptImageBase64)
+    (e) => e.syncStatus === 'failed' || (e.syncStatus === 'pending' && !e.receiptImageBase64),
   );
 
-  const firstName = driverName ? driverName.split(' ')[0] : 'Driver';
-  const hour = new Date().getHours();
-  const greeting = hour < 12 ? 'Good Morning' : hour < 17 ? 'Good Afternoon' : 'Good Evening';
+  // Merge today's rides + expenses newest-first so the driver sees what they just logged.
+  const todayFeed = [
+    ...todayRides.map((r) => ({
+      id: r.id,
+      kind: 'ride' as const,
+      title: r.revenueType === 'CASH' ? 'Cash Ride' : 'Voucher Ride',
+      amount: r.amount,
+      createdAt: r.createdAt,
+      status: r.syncStatus,
+    })),
+    ...todayExpenses.map((e) => ({
+      id: e.id,
+      kind: 'expense' as const,
+      title: e.category,
+      amount: e.amount,
+      createdAt: e.createdAt,
+      status: e.syncStatus,
+    })),
+  ]
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, 6);
 
-  if (loading) return <div className="p-4 text-zinc-400 text-sm">Loading...</div>;
+  const firstName = driverName ? driverName.split(' ')[0] : 'Driver';
+
+  if (loading) {
+    return <div className="p-6 text-sm text-ink-soft">Loading…</div>;
+  }
 
   return (
-    <div className="p-4 space-y-6">
-      <header className="pt-4 space-y-2">
-        <div className="flex justify-between items-center">
-          <h1 className="text-2xl font-bold tracking-tight">{greeting}, {firstName}</h1>
-        </div>
-        <div className="flex justify-between items-center">
-          <p className="text-sm text-zinc-500 dark:text-zinc-400">
-            {new Date().toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+    <div className="p-4 space-y-4">
+      {/* Greeting + Car */}
+      <header className="pt-2 flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold tracking-tight text-ink truncate">
+            Hi, {firstName}
+          </h1>
+          <p className="text-xs text-ink-soft">
+            {new Date().toLocaleDateString('en-GB', {
+              weekday: 'short',
+              day: 'numeric',
+              month: 'short',
+              timeZone: 'Asia/Riyadh',
+            })}
           </p>
-          <div className="w-32">
-            <Select value={period} onValueChange={val => val && setPeriod(val)}>
-              <SelectTrigger size="sm" className="bg-white dark:bg-zinc-900"><SelectValue placeholder="Period" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="Today">Today</SelectItem>
-                <SelectItem value="This Week">This Week</SelectItem>
-                <SelectItem value="This Month">This Month</SelectItem>
-                <SelectItem value="This Year">This Year</SelectItem>
-                <SelectItem value="All Time">All Time</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
         </div>
+
+        {vehicleId ? (
+          <Link
+            href="/driver/profile"
+            className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-xs font-semibold text-navy dark:text-white shrink-0"
+          >
+            <Car className="h-4 w-4 text-gold shrink-0" strokeWidth={2} />
+            <span className="tabular-nums">{vehiclePlate || `${vehicleMake} ${vehicleModel}`}</span>
+          </Link>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-warning shrink-0">
+            <Car className="h-4 w-4" strokeWidth={2} />
+            No Car
+          </span>
+        )}
       </header>
 
-      {/* Active Vehicle */}
-      {vehicleId ? (
-        <div className="bg-navy/5 dark:bg-slate-900 rounded-xl p-3 flex items-center gap-3 border border-navy/15 dark:border-slate-800">
-          <div className="bg-navy p-2.5 rounded-lg">
-            <Car className="h-6 w-6 text-gold" strokeWidth={1.75} />
-          </div>
-          <div>
-            <p className="font-semibold text-sm text-navy dark:text-white">{vehicleMake} {vehicleModel}</p>
-            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">{vehiclePlate}</p>
-          </div>
-        </div>
-      ) : (
-        <div className="bg-amber-50 dark:bg-amber-950/30 rounded-xl p-3 flex items-center gap-3 border border-amber-100 dark:border-amber-900/50">
-          <Car className="h-5 w-5 text-amber-500" />
-          <p className="text-sm text-amber-700 dark:text-amber-400">No vehicle assigned yet — contact your admin.</p>
-        </div>
-      )}
-
-      {/* Active Driver Reminders & Receipt Danger Alerts */}
+      {/* Alerts (only shown when action is needed) */}
       {(activeReminders.length > 0 || missingReceiptLocal.length > 0) && (
-        <div className="space-y-2.5">
+        <div className="space-y-2">
           {missingReceiptLocal.length > 0 && (
             <Link
-              href="/driver/expenses"
-              className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-3.5 text-danger dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-400"
+              href="/driver/history?tab=expenses"
+              className="flex items-center gap-3 rounded-xl border border-danger/30 bg-danger/10 p-3.5 text-danger"
             >
-              <ShieldAlert className="h-6 w-6 shrink-0 mt-0.5" strokeWidth={1.75} />
+              <ShieldAlert className="h-6 w-6 shrink-0" strokeWidth={2} />
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-bold">
-                  Danger: {missingReceiptLocal.length} expense{missingReceiptLocal.length > 1 ? 's' : ''} failed to sync or missing receipt photo
+                  {missingReceiptLocal.length} expense needs receipt photo
                 </p>
-                <p className="text-xs mt-0.5 opacity-90">
-                  Open Expenses to inspect failed entries and re-attach a valid receipt photo.
-                </p>
+                <p className="text-xs opacity-90">Tap to check</p>
               </div>
+              <ChevronRight className="h-5 w-5 shrink-0" />
             </Link>
           )}
           {activeReminders.map((rem) => {
@@ -166,95 +166,174 @@ export default function DriverDashboard() {
             return (
               <Link
                 key={rem.id}
-                href={rem.href}
-                className={`flex items-start gap-3 rounded-xl border p-3.5 ${
+                href={rem.href === '/driver/expenses' ? '/driver/history?tab=expenses' : rem.href}
+                className={`flex items-center gap-3 rounded-xl border p-3.5 ${
                   isDanger
-                    ? 'border-red-200 bg-red-50 text-danger dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-400'
-                    : 'border-amber-200 bg-amber-50 text-warning dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-gold'
+                    ? 'border-danger/30 bg-danger/10 text-danger'
+                    : 'border-warning/30 bg-warning/10 text-warning'
                 }`}
               >
                 {isDanger ? (
-                  <ShieldAlert className="h-6 w-6 shrink-0 mt-0.5" strokeWidth={1.75} />
+                  <ShieldAlert className="h-6 w-6 shrink-0" strokeWidth={2} />
                 ) : (
-                  <AlertTriangle className="h-6 w-6 shrink-0 mt-0.5" strokeWidth={1.75} />
+                  <AlertTriangle className="h-6 w-6 shrink-0" strokeWidth={2} />
                 )}
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-bold">{rem.title}</p>
-                  <p className="text-xs mt-0.5 opacity-90">{rem.detail}</p>
+                  <p className="text-xs opacity-90">{rem.detail}</p>
                 </div>
+                <ChevronRight className="h-5 w-5 shrink-0" />
               </Link>
             );
           })}
         </div>
       )}
 
-      {/* Quick Actions */}
+      {/* 2 Big Primary Buttons */}
       <div className="grid grid-cols-2 gap-3">
-        <Link href="/driver/add-ride">
-          <Button className="w-full h-14 bg-navy hover:bg-navy-deep text-white rounded-xl shadow-sm text-sm font-semibold gap-2.5">
-            <PlusCircle className="h-6 w-6" strokeWidth={1.75} />Add Ride
-          </Button>
+        <Link
+          href="/driver/add-ride"
+          className="flex flex-col items-center justify-center gap-2 h-24 rounded-2xl bg-navy text-white shadow-sm hover:bg-navy-deep active:opacity-95"
+        >
+          <PlusCircle className="h-8 w-8 text-gold" strokeWidth={2} />
+          <span className="text-base font-bold">Add Ride</span>
         </Link>
-        <Link href="/driver/expenses">
-          <Button variant="outline" className="w-full h-14 rounded-xl shadow-sm text-sm font-semibold gap-2.5 border-line bg-surface text-navy dark:border-slate-800 dark:text-slate-100">
-            <Receipt className="h-6 w-6" strokeWidth={1.75} />Expenses
-          </Button>
+        <Link
+          href="/driver/add-expense"
+          className="flex flex-col items-center justify-center gap-2 h-24 rounded-2xl border-2 border-navy/20 bg-surface text-navy dark:text-white dark:border-slate-700 shadow-sm hover:border-navy/40"
+        >
+          <Receipt className="h-8 w-8 text-navy dark:text-gold" strokeWidth={2} />
+          <span className="text-base font-bold">Add Expense</span>
         </Link>
       </div>
 
-      {/* Financial Overview */}
-      <div className="space-y-3">
-        <div className="flex justify-between items-end">
-          <h2 className="text-lg font-semibold tracking-tight">Financial Overview</h2>
-          <span className="text-xs text-zinc-500 uppercase font-medium">{period}</span>
-        </div>
+      {/* Cash With You */}
+      <Card className="border-navy bg-navy text-white shadow-sm overflow-hidden">
+        <CardContent className="p-4 flex items-center justify-between gap-3">
+          <Link href="/driver/cash" className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-white/80">
+              <Wallet className="h-4 w-4 text-gold" strokeWidth={2} />
+              Cash With You
+            </div>
+            <div className="text-3xl font-bold tabular-nums mt-1">{formatSar(cashInHand)}</div>
+          </Link>
+          <Link
+            href="/driver/cash/handover"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-gold px-4 py-3 text-sm font-bold text-navy-deep shrink-0 hover:opacity-95"
+          >
+            <ArrowUpFromLine className="h-4 w-4" strokeWidth={2.25} />
+            Give Cash
+          </Link>
+        </CardContent>
+      </Card>
 
-        <Link href="/driver/cash" className="block">
-          <Card className="border-navy bg-navy text-white shadow-sm relative overflow-hidden">
-            <div className="absolute right-0 top-0 opacity-10"><Wallet className="w-24 h-24 -mr-4 -mt-4" /></div>
-            <CardHeader className="p-4 pb-2">
-              <CardTitle className="text-sm font-medium text-slate-200 flex justify-between items-center">
-                Expected Cash in Hand<span className="bg-white/15 text-gold px-2.5 py-0.5 rounded text-xs font-semibold">Wallet &rarr;</span>
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-4 pt-0">
-              <div className="text-3xl font-bold tabular-nums">{formatSar(cashInHand)}</div>
+      {/* Today: 2 Simple Totals */}
+      <div className="grid grid-cols-2 gap-3">
+        <Link href="/driver/history?tab=rides" className="block">
+          <Card className="border-line bg-surface hover:border-navy/30">
+            <CardContent className="p-4">
+              <p className="text-xs font-medium text-ink-soft">Today&apos;s Rides</p>
+              <p className="text-xl font-bold tabular-nums text-success mt-1">
+                {formatSar(todayRevenue)}
+              </p>
+              <p className="text-xs text-ink-soft mt-0.5">
+                {todayRides.length} {todayRides.length === 1 ? 'ride' : 'rides'}
+              </p>
             </CardContent>
           </Card>
         </Link>
 
-        <div className="grid grid-cols-2 gap-3">
-          <Card className="border-zinc-200 dark:border-zinc-800">
-            <CardHeader className="p-3 pb-1"><CardTitle className="text-xs font-medium text-zinc-500 flex gap-1 items-center"><ArrowDownToLine className="w-3 h-3 text-emerald-500" />Total Revenue</CardTitle></CardHeader>
-            <CardContent className="p-3 pt-0"><div className="text-lg font-bold tabular-nums">{formatSar(totalRevenue)}</div></CardContent>
+        <Link href="/driver/history?tab=expenses" className="block">
+          <Card className="border-line bg-surface hover:border-navy/30">
+            <CardContent className="p-4">
+              <p className="text-xs font-medium text-ink-soft">Today&apos;s Expenses</p>
+              <p className="text-xl font-bold tabular-nums text-danger mt-1">
+                {formatSar(todayExpenseTotal)}
+              </p>
+              <p className="text-xs text-ink-soft mt-0.5">
+                {todayExpenses.length} {todayExpenses.length === 1 ? 'item' : 'items'}
+              </p>
+            </CardContent>
           </Card>
-          <Card className="border-zinc-200 dark:border-zinc-800">
-            <CardHeader className="p-3 pb-1"><CardTitle className="text-xs font-medium text-zinc-500 flex gap-1 items-center"><ArrowUpFromLine className="w-3 h-3 text-rose-500" />Total Expenses</CardTitle></CardHeader>
-            <CardContent className="p-3 pt-0"><div className="text-lg font-bold tabular-nums">{formatSar(totalExpenses)}</div></CardContent>
-          </Card>
-          <Card className="border-emerald-100 bg-emerald-50/50 dark:bg-emerald-950/20 dark:border-emerald-900/50">
-            <CardHeader className="p-3 pb-1"><CardTitle className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Cash Revenue</CardTitle></CardHeader>
-            <CardContent className="p-3 pt-0"><div className="text-lg font-bold tabular-nums text-emerald-700 dark:text-emerald-500">{formatSar(cashRevenue)}</div></CardContent>
-          </Card>
-          <Card className="border-rose-100 bg-rose-50/50 dark:bg-rose-950/20 dark:border-rose-900/50">
-            <CardHeader className="p-3 pb-1"><CardTitle className="text-xs font-medium text-rose-700 dark:text-rose-400">Cash Expenses</CardTitle></CardHeader>
-            <CardContent className="p-3 pt-0"><div className="text-lg font-bold tabular-nums text-rose-700 dark:text-rose-500">{formatSar(cashExpenses)}</div></CardContent>
-          </Card>
-          <Link href="/driver/vouchers" className="block h-full">
-            <Card className="border-amber-200 bg-amber-50/70 dark:bg-amber-950/20 dark:border-amber-900/50 h-full">
-              <CardHeader className="p-3 pb-1"><CardTitle className="text-xs font-medium text-amber-700 dark:text-amber-400 flex gap-1 items-center"><FileText className="w-3 h-3" />Voucher Revenue</CardTitle></CardHeader>
-              <CardContent className="p-3 pt-0">
-                <div className="text-lg font-bold tabular-nums text-amber-700 dark:text-amber-500">{formatSar(voucherRevenue)}</div>
-                <div className="text-[10px] mt-1 text-amber-600 dark:text-amber-500 font-medium">Outstanding: {formatSar(voucherOutstanding)} &rarr;</div>
-              </CardContent>
-            </Card>
-          </Link>
-          <Card className="border-blue-100 bg-blue-50/50 dark:bg-blue-950/20 dark:border-blue-900/50">
-            <CardHeader className="p-3 pb-1"><CardTitle className="text-xs font-medium text-blue-700 dark:text-blue-400 flex gap-1 items-center"><Users className="w-3 h-3" />Advance Outstanding</CardTitle></CardHeader>
-            <CardContent className="p-3 pt-0"><div className="text-lg font-bold tabular-nums text-blue-700 dark:text-blue-500">{formatSar(advanceOutstanding)}</div></CardContent>
-          </Card>
-        </div>
+        </Link>
       </div>
+
+      {/* Unpaid Vouchers (shown only when > 0) */}
+      {voucherOutstanding > 0 && (
+        <Link
+          href="/driver/vouchers"
+          className="flex items-center justify-between rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-warning"
+        >
+          <div className="flex items-center gap-2.5">
+            <FileText className="h-5 w-5 shrink-0" strokeWidth={2} />
+            <span className="text-sm font-bold">Unpaid Vouchers</span>
+          </div>
+          <div className="flex items-center gap-1.5 font-bold tabular-nums">
+            <span>{formatSar(voucherOutstanding)}</span>
+            <ChevronRight className="h-4 w-4" />
+          </div>
+        </Link>
+      )}
+
+      {/* Today's List */}
+      <section className="space-y-2.5 pt-1">
+        <div className="flex items-center justify-between px-0.5">
+          <h2 className="text-sm font-bold text-ink">Today&apos;s List</h2>
+          <Link
+            href="/driver/history"
+            className="text-xs font-semibold text-navy dark:text-gold flex items-center gap-0.5"
+          >
+            See all <ChevronRight className="h-4 w-4" />
+          </Link>
+        </div>
+
+        {todayFeed.length === 0 ? (
+          <div className="rounded-xl border border-line bg-surface p-6 text-center text-sm text-ink-soft">
+            No rides or expenses today yet.
+          </div>
+        ) : (
+          <div className="rounded-xl border border-line bg-surface divide-y divide-line overflow-hidden">
+            {todayFeed.map((item) => {
+              const isRide = item.kind === 'ride';
+              return (
+                <Link
+                  key={`${item.kind}-${item.id}`}
+                  href={`/driver/history?tab=${isRide ? 'rides' : 'expenses'}`}
+                  className="flex items-center justify-between px-4 py-3 hover:bg-canvas"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={`h-9 w-9 rounded-full flex items-center justify-center shrink-0 ${
+                        isRide ? 'bg-success/10 text-success' : 'bg-danger/10 text-danger'
+                      }`}
+                    >
+                      {isRide ? <Car className="h-5 w-5" /> : <Receipt className="h-5 w-5" />}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-ink truncate">{item.title}</p>
+                      <p className="text-xs text-ink-soft">
+                        {item.status === 'synced'
+                          ? 'Saved'
+                          : item.status === 'failed'
+                            ? 'Problem'
+                            : 'Waiting'}
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`text-base font-bold tabular-nums shrink-0 ${
+                      isRide ? 'text-success' : 'text-danger'
+                    }`}
+                  >
+                    {isRide ? '+' : '−'}
+                    {formatSar(item.amount)}
+                  </span>
+                </Link>
+              );
+            })}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

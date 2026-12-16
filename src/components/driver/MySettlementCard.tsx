@@ -2,16 +2,12 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Card, CardContent } from '@/components/ui/card';
 import { Lock } from 'lucide-react';
+import { Card, CardContent } from '@/components/ui/card';
 import { useDriver } from '@/contexts/DriverContext';
 import { currentMonth, fetchSettlement, monthLabel, previousMonth, type DriverSettlement } from '@/lib/data/settlements';
 import { SettlementBreakdown, balanceWords } from '@/components/SettlementBreakdown';
 
-/**
- * The driver's monthly settlement with the office (Phase 7D), as the office
- * sees it: only confirmed handovers and finalized pay count. Needs a connection.
- */
 export function MySettlementCard() {
   const { driverId } = useDriver();
   const [month, setMonth] = useState(previousMonth());
@@ -22,53 +18,77 @@ export function MySettlementCard() {
     if (!driverId) return;
     let current = true;
     fetchSettlement(driverId, month)
-      .then(s => { if (current) { setData(s); setFailed(false); } })
-      .catch(() => { if (current) { setData(null); setFailed(true); } });
-    return () => { current = false; };
+      .then((s) => {
+        if (current) {
+          setData(s);
+          setFailed(false);
+        }
+      })
+      .catch(() => {
+        if (current) {
+          setData(null);
+          setFailed(true);
+        }
+      });
+    return () => {
+      current = false;
+    };
   }, [driverId, month]);
 
   const months = [previousMonth(), currentMonth()];
   const s = data && data.period_start.startsWith(month) ? data : null;
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between px-1">
-        <h2 className="font-bold text-lg">Monthly Settlement</h2>
+    <div className="space-y-2.5">
+      <div className="flex items-center justify-between px-0.5">
+        <h2 className="font-bold text-sm text-ink">Monthly Pay</h2>
         <div className="flex gap-1">
-          {months.map(m => (
-            <button key={m} onClick={() => setMonth(m)}
-              className={`text-xs px-2 py-1 rounded-lg border ${m === month ? 'bg-navy text-white border-navy' : 'border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400'}`}>
+          {months.map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => setMonth(m)}
+              className={`text-xs font-bold px-2.5 py-1 rounded-lg border cursor-pointer ${
+                m === month
+                  ? 'bg-navy text-white border-navy'
+                  : 'border-line bg-surface text-ink-soft'
+              }`}
+            >
               {monthLabel(m).split(' ')[0]}
             </button>
           ))}
         </div>
       </div>
-      <Card className="border-zinc-200 dark:border-zinc-800 shadow-sm">
+
+      <Card className="border-line bg-surface">
         <CardContent className="p-4 space-y-3">
           {failed ? (
-            <p className="text-sm text-zinc-500">Connect to the internet to see your settlement.</p>
+            <p className="text-sm text-ink-soft text-center py-2">Connect to internet to view.</p>
           ) : !s ? (
-            <p className="text-sm text-zinc-400">Loading…</p>
+            <p className="text-sm text-ink-soft text-center py-2">Loading…</p>
           ) : (
             <>
               <div className="flex items-center justify-between">
-                <span className="font-semibold">{monthLabel(month)}</span>
+                <span className="font-bold text-ink">{monthLabel(month)}</span>
                 {s.status === 'closed' ? (
-                  <span className="text-xs font-semibold text-emerald-600 flex items-center gap-1"><Lock className="h-3.5 w-3.5" />Settled</span>
+                  <span className="text-xs font-bold text-success flex items-center gap-1">
+                    <Lock className="h-3.5 w-3.5" /> Settled
+                  </span>
                 ) : (
-                  <span className="text-xs text-zinc-500">{month === currentMonth() ? 'In progress' : 'Waiting for the office'}</span>
+                  <span className="text-xs font-medium text-ink-soft">
+                    {month === currentMonth() ? 'Open' : 'Pending'}
+                  </span>
                 )}
               </div>
               <SettlementBreakdown s={s} />
-              <p className="text-sm font-semibold text-center pt-1">
+              <p className="text-sm font-bold text-center pt-1 text-ink">
                 {balanceWords(s.status === 'closed' ? (s.carried_forward ?? 0) : s.closing_balance, 'driver')}
-                {s.status === 'closed' && (s.carried_forward ?? 0) !== 0 ? ' (carried to next month)' : ''}
               </p>
-              {s.status === 'open' && s.pay_lines.some(p => p.status !== 'finalized') && (
-                <p className="text-[11px] text-zinc-400 text-center">Your pay is added once the office finalizes the month.</p>
-              )}
-              <Link href="/driver/statement" className="block text-center text-xs font-semibold text-navy dark:text-gold pt-1">
-                See every ride, expense and handover →
+              <Link
+                href="/driver/statement"
+                className="block text-center text-xs font-bold text-navy dark:text-gold pt-1"
+              >
+                Full Details &rarr;
               </Link>
             </>
           )}

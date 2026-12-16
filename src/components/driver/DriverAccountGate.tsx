@@ -109,18 +109,18 @@ function FirstLoginAgreementScreen() {
         <div className="bg-navy text-white px-5 py-4">
           <div className="flex items-center gap-2 text-gold text-xs font-bold uppercase tracking-wider">
             <FileCheck2 className="h-4 w-4" />
-            Driver Work &amp; Settlement Agreement
+            Work Agreement
           </div>
-          <h1 className="text-lg font-bold mt-1">Welcome, {driverName}</h1>
+          <h1 className="text-lg font-bold mt-1">Hi, {driverName}</h1>
           <p className="text-xs text-white/80 mt-0.5">
-            Review and confirm your account, vehicle, and pay terms before starting.
+            Check your car and pay details, then tap Accept.
           </p>
         </div>
 
         <div className="p-5 space-y-4 text-sm">
           {/* Identity */}
           <div className="rounded-xl border border-line bg-zinc-50/70 dark:bg-zinc-900/40 p-3.5 space-y-2 text-xs">
-            <p className="font-bold uppercase tracking-wider text-ink-soft">Driver Identity</p>
+            <p className="font-bold uppercase tracking-wider text-ink-soft">Your Details</p>
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <span className="text-ink-soft block">Username</span>
@@ -128,14 +128,14 @@ function FirstLoginAgreementScreen() {
               </div>
               <div>
                 <span className="text-ink-soft block">Iqama ID</span>
-                <strong className="text-ink font-mono">{iqamaNumber || 'On file with office'}</strong>
+                <strong className="text-ink font-mono">{iqamaNumber || 'On file'}</strong>
               </div>
               <div>
                 <span className="text-ink-soft block">Phone</span>
                 <strong className="text-ink">{phone || 'Not added'}</strong>
               </div>
               <div>
-                <span className="text-ink-soft block">Assigned Vehicle</span>
+                <span className="text-ink-soft block">Car</span>
                 <strong className="text-ink inline-flex items-center gap-1">
                   {vehiclePlate ? (
                     <>
@@ -143,7 +143,7 @@ function FirstLoginAgreementScreen() {
                       {vehicleMake} {vehicleModel} ({vehiclePlate})
                     </>
                   ) : (
-                    'Pending assignment'
+                    'Not assigned'
                   )}
                 </strong>
               </div>
@@ -151,40 +151,33 @@ function FirstLoginAgreementScreen() {
           </div>
 
           {/* Pay Terms */}
-          <div className="rounded-xl border border-line p-3.5 space-y-1.5 text-xs">
-            <p className="font-bold uppercase tracking-wider text-ink-soft">
-              Agreed Pay &amp; Settlement Terms
-            </p>
+          <div className="rounded-xl border border-line p-3.5 space-y-1 text-xs">
+            <p className="font-bold uppercase tracking-wider text-ink-soft">Your Pay</p>
             {payType === 'commission' ? (
               <p className="text-sm font-bold text-navy dark:text-gold">
-                {commissionRate ?? 0}% Commission on Net Revenue (Revenue − Vehicle Expenses)
+                {commissionRate ?? 0}% of Net Revenue
               </p>
             ) : payType === 'fixed_salary' ? (
               <p className="text-sm font-bold text-navy dark:text-gold">
-                {formatSar(fixedSalary ?? 0)} / month Fixed Salary
-                {bonusRate > 0 ? ` + ${bonusRate}% Performance Bonus` : ''}
+                {formatSar(fixedSalary ?? 0)} / month
+                {bonusRate > 0 ? ` + ${bonusRate}% bonus` : ''}
               </p>
             ) : (
-              <p className="text-ink-soft">
-                Pay terms will apply as configured by office administration on your assigned vehicle.
-              </p>
+              <p className="text-ink-soft">Set by office admin.</p>
             )}
-            <p className="text-ink-soft">
-              Cash collected minus driver-paid expenses and earned pay settles directly with the office.
-            </p>
           </div>
 
-          {/* Operating Rules */}
+          {/* Rules */}
           <div className="rounded-xl border border-line p-3.5 space-y-1.5 text-xs text-ink-soft">
-            <p className="font-bold uppercase tracking-wider text-ink-soft">Work &amp; App Rules</p>
+            <p className="font-bold uppercase tracking-wider text-ink-soft">Daily Rules</p>
             <ul className="space-y-1 list-disc pl-4">
-              <li>Record all daily cash and voucher rides accurately on the same day.</li>
-              <li>Every expense entry requires a clear uploaded receipt photo.</li>
-              <li>All cash handovers require office confirmation before balance credit.</li>
+              <li>Add every ride the same day.</li>
+              <li>Take a receipt photo for every expense.</li>
+              <li>Office confirms cash handovers.</li>
             </ul>
             {agreementNotes && (
               <p className="mt-2 pt-2 border-t border-line text-ink font-medium">
-                Office Note: {agreementNotes}
+                Note: {agreementNotes}
               </p>
             )}
           </div>
@@ -195,27 +188,24 @@ function FirstLoginAgreementScreen() {
             </p>
           )}
 
-          <label className="flex items-start gap-2.5 text-xs text-ink cursor-pointer pt-1">
+          <label className="flex items-center gap-3 text-sm font-medium text-ink cursor-pointer pt-1">
             <input
               type="checkbox"
               checked={checked}
               onChange={(e) => setChecked(e.target.checked)}
-              className="mt-0.5 rounded border-line"
+              className="h-5 w-5 rounded border-line"
             />
-            <span>
-              I confirm my identity details and agree to the vehicle pay, expense receipt, and
-              settlement terms above.
-            </span>
+            <span>I agree to these terms.</span>
           </label>
 
           <Button
             type="button"
             disabled={!checked || submitting}
             onClick={handleAccept}
-            className="w-full h-11 rounded-xl bg-navy hover:bg-navy-light text-white font-semibold gap-2"
+            className="w-full h-12 rounded-xl bg-navy hover:bg-navy-deep text-white font-bold gap-2"
           >
-            <CheckCircle2 className="h-4 w-4" />
-            {submitting ? 'Confirming…' : 'Accept & Start Working'}
+            <CheckCircle2 className="h-5 w-5" />
+            {submitting ? 'Saving…' : 'Accept & Start'}
           </Button>
         </div>
       </div>

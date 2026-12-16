@@ -1,13 +1,27 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useLiveQuery } from 'dexie-react-hooks';
+import {
+  Car,
+  Receipt,
+  Clock,
+  CheckCircle2,
+  Wallet,
+  Building,
+  Circle,
+  Flag,
+  PencilLine,
+  AlertCircle,
+  Plus,
+  X,
+} from 'lucide-react';
 import { db, type SyncStatus } from '@/lib/db/dexie';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Car, Receipt, Clock, CheckCircle2, Wallet, Building, Circle, Flag, PencilLine, AlertCircle } from 'lucide-react';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { CorrectionRequestModal } from '@/components/driver/CorrectionRequestModal';
 import { SkeletonCard, EmptyState } from '@/components/ui/skeleton-card';
 import { createClient } from '@/lib/supabase/client';
@@ -15,52 +29,59 @@ import { retryEntry, discardEntry } from '@/lib/data/syncQueue';
 import { runSync } from '@/lib/sync/sync-engine';
 import { useMyExpenses, useMyRides } from '@/lib/db/use-my-entries';
 import { formatSar } from '@/lib/format';
+import { riyadhToday } from '@/lib/dates';
 import { useToast } from '@/components/ui/ToastProvider';
 
-/** Local ids equal server ids; older app versions prefixed loaded entries with srv-. */
 const serverId = (id: string) => id.replace(/^srv-/, '');
 
-/** Upload state of one entry, with the server's reason and actions when it was rejected. */
-function SyncBadge({ kind, entry }: {
+function SyncBadge({
+  kind,
+  entry,
+}: {
   kind: 'ride' | 'expense';
   entry: { id: string; syncStatus: SyncStatus; lastError?: string };
 }) {
   if (entry.syncStatus === 'synced') {
     return (
-      <span className="inline-flex items-center gap-1 font-medium text-emerald-600">
-        <CheckCircle2 className="h-3 w-3" /> Uploaded
+      <span className="inline-flex items-center gap-1 font-semibold text-success">
+        <CheckCircle2 className="h-3.5 w-3.5" /> Saved
       </span>
     );
   }
   if (entry.syncStatus === 'pending') {
     return (
-      <span className="inline-flex items-center gap-1 font-medium text-amber-600" title={entry.lastError}>
-        <Clock className="h-3 w-3" /> {entry.lastError ? 'Waiting to retry' : 'Waiting to upload'}
+      <span className="inline-flex items-center gap-1 font-semibold text-warning" title={entry.lastError}>
+        <Clock className="h-3.5 w-3.5" /> Waiting
       </span>
     );
   }
   return (
-    <span className="flex flex-col items-end gap-1 text-rose-600">
+    <span className="flex flex-col items-end gap-1 text-danger">
       <span className="inline-flex items-center gap-1 font-semibold">
-        <AlertCircle className="h-3 w-3" /> Not accepted
+        <AlertCircle className="h-3.5 w-3.5" /> Problem
       </span>
-      {entry.lastError && <span className="max-w-[16rem] text-right normal-case">{entry.lastError}</span>}
-      <span className="flex gap-3">
+      {entry.lastError && <span className="max-w-[14rem] text-right text-[11px]">{entry.lastError}</span>}
+      <span className="flex gap-3 text-xs font-semibold">
         <button
-          className="underline"
-          onClick={async () => { await retryEntry(kind, entry.id); runSync(true); }}
+          className="underline cursor-pointer"
+          onClick={async (e) => {
+            e.stopPropagation();
+            await retryEntry(kind, entry.id);
+            runSync(true);
+          }}
         >
           Retry
         </button>
         <button
-          className="underline"
-          onClick={async () => {
-            if (confirm('Discard this entry? It has not been saved on the server and will be deleted from this phone.')) {
+          className="underline cursor-pointer"
+          onClick={async (e) => {
+            e.stopPropagation();
+            if (confirm('Delete this entry from your phone?')) {
               await discardEntry(kind, entry.id);
             }
           }}
         >
-          Discard
+          Delete
         </button>
       </span>
     </span>
@@ -69,18 +90,24 @@ function SyncBadge({ kind, entry }: {
 
 function groupByDate<T extends { date: string }>(items: T[]): Record<string, T[]> {
   return items.reduce((acc, item) => {
-    const key = item.date;
-    if (!acc[key]) acc[key] = [];
-    acc[key].push(item);
+    if (!acc[item.date]) acc[item.date] = [];
+    acc[item.date].push(item);
     return acc;
   }, {} as Record<string, T[]>);
 }
 
-export default function DriverHistoryPage() {
+type DateFilter = 'All' | 'Today' | 'Week' | 'Month';
+
+function DriverHistoryContent() {
   const toast = useToast();
+  const searchParams = useSearchParams();
+  const initialTab = searchParams.get('tab') === 'expenses' ? 'expenses' : 'rides';
+
+  const [activeTab, setActiveTab] = useState<'rides' | 'expenses'>(initialTab);
   const [rideFilter, setRideFilter] = useState<'ALL' | 'CASH' | 'VOUCHER'>('ALL');
-  const [dateFilter, setDateFilter] = useState<string>('All Time');
+  const [dateFilter, setDateFilter] = useState<DateFilter>('All');
   const [collectingId, setCollectingId] = useState<string | null>(null);
+  const [selectedExpenseId, setSelectedExpenseId] = useState<string | null>(null);
   const [correctionTarget, setCorrectionTarget] = useState<{
     type: 'ride' | 'expense';
     id: string;
@@ -91,14 +118,17 @@ export default function DriverHistoryPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editAmount, setEditAmount] = useState('');
 
+  const allRides = useMyRides();
+  const allExpenses = useMyExpenses();
+  const payers = useLiveQuery(() => db.payers.toArray(), []);
+
+  const todayStr = riyadhToday();
+
   const handleEditStart = (item: { id: string; amount: number }) => {
     setEditingId(item.id);
     setEditAmount(String(item.amount));
   };
 
-  // Same-day edit. Synced entries are changed on the server first (the
-  // database only allows today's entries); entries still on the phone are
-  // changed locally and upload with the new amount.
   const handleEditSave = async (type: 'ride' | 'expense') => {
     if (!editingId) return;
     const id = editingId;
@@ -116,76 +146,65 @@ export default function DriverHistoryPage() {
         .eq('id', serverId(id))
         .select('id');
       if (error || !data?.length) {
-        toast.error(error?.message ?? 'This entry can no longer be changed from the app. Use Flag to ask the office for a correction.');
+        toast.error(error?.message ?? 'Cannot edit old entries. Tap Ask Fix instead.');
         return;
       }
     }
 
     if (type === 'ride') await db.rides.update(id, { amount: newAmount });
     else await db.expenses.update(id, { amount: newAmount });
-    toast.success('Entry amount updated');
+    toast.success('Updated');
   };
 
-  // Mark a voucher ride as collected by this driver
   const markVoucherCollected = async (rideId: string) => {
     setCollectingId(rideId);
     try {
-      // Synced records: the server is the source of truth, so update it first.
-      // collect_voucher only changes the collection fields (see migration 20260930000001).
-      // Rides still on the phone upload as collected.
       const ride = await db.rides.get(rideId);
       if (ride?.syncStatus === 'synced') {
         const { error } = await createClient().rpc('collect_voucher', { p_ride_id: serverId(rideId) });
         if (error) throw new Error(error.message);
       }
       await db.rides.update(rideId, { paymentStatus: 'Collected' });
-      toast.success('Voucher marked as collected');
+      toast.success('Marked as paid');
     } catch (err) {
-      console.error('Failed to mark as collected:', err);
-      toast.error(`Could not mark voucher as collected: ${err instanceof Error ? err.message : 'unknown error'}`);
+      toast.error(err instanceof Error ? err.message : 'Could not mark as paid');
     }
     setCollectingId(null);
   };
 
-  const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Riyadh' });
-
-  
-  const allRides = useMyRides();
-  const allExpenses = useMyExpenses();
-  const payers = useLiveQuery(() => db.payers.toArray(), []);
-
   const filterByDate = (date: string) => {
-    if (dateFilter === 'All Time') return true;
-    
-    const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Riyadh' });
-    const itemDateObj = new Date(date);
-    const todayObj = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Riyadh' }));
-    
-    switch (dateFilter) {
-      case 'Today': return date === todayStr;
-      case 'This Week':
-        const weekAgo = new Date(todayObj.getTime() - 7 * 24 * 60 * 60 * 1000);
-        return itemDateObj >= weekAgo;
-      case 'This Month':
-        const monthAgo = new Date(todayObj.getFullYear(), todayObj.getMonth(), 1);
-        return itemDateObj >= monthAgo;
-      default: return true;
+    if (dateFilter === 'All') return true;
+    if (dateFilter === 'Today') return date === todayStr;
+    const itemDateObj = new Date(`${date}T12:00:00Z`);
+    const todayObj = new Date(`${todayStr}T12:00:00Z`);
+    if (dateFilter === 'Week') {
+      const weekAgo = new Date(todayObj.getTime() - 7 * 86400000);
+      return itemDateObj >= weekAgo;
     }
+    const monthStart = `${todayStr.slice(0, 7)}-01`;
+    return date >= monthStart;
   };
 
   const filteredRides = allRides
-    ?.filter(r => rideFilter === 'ALL' || r.revenueType === rideFilter)
-    ?.filter(r => filterByDate(r.date));
+    ?.filter((r) => rideFilter === 'ALL' || r.revenueType === rideFilter)
+    ?.filter((r) => filterByDate(r.date));
 
-  const filteredExpenses = allExpenses?.filter(e => filterByDate(e.date));
+  const filteredExpenses = allExpenses?.filter((e) => filterByDate(e.date));
+  const selectedExpense = allExpenses?.find((e) => e.id === selectedExpenseId);
 
   const getPayerName = (id?: string) => {
     if (!id || !payers) return null;
-    return payers.find(p => p.id === id)?.name;
+    return payers.find((p) => p.id === id)?.name;
   };
 
   if (!allRides || !allExpenses) {
-    return <div className="p-4 space-y-3">{Array.from({length:4}).map((_,i) => <SkeletonCard key={i} />)}</div>;
+    return (
+      <div className="p-4 space-y-3">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <SkeletonCard key={i} />
+        ))}
+      </div>
+    );
   }
 
   return (
@@ -199,237 +218,389 @@ export default function DriverHistoryPage() {
           onClose={() => setCorrectionTarget(null)}
         />
       )}
-    <div className="p-4 space-y-6 pb-24">
-      <header className="pt-4 space-y-4">
-        <h1 className="text-2xl font-bold tracking-tight">History</h1>
-        
-        <div className="flex gap-2">
-          <Select value={dateFilter} onValueChange={(val) => val && setDateFilter(val as string)}>
-            <SelectTrigger className="w-full bg-white dark:bg-zinc-900">
-              <SelectValue placeholder="Date Filter" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="Today">Today</SelectItem>
-              <SelectItem value="This Week">This Week</SelectItem>
-              <SelectItem value="This Month">This Month</SelectItem>
-              <SelectItem value="All Time">All Time</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-      </header>
 
-      <Tabs defaultValue="rides" className="w-full">
-        <TabsList className="grid w-full grid-cols-2">
-          <TabsTrigger value="rides">Rides</TabsTrigger>
-          <TabsTrigger value="expenses">Expenses</TabsTrigger>
-        </TabsList>
-        
-        <TabsContent value="rides" className="space-y-4 mt-4">
-          <div className="flex bg-zinc-100 dark:bg-zinc-800 p-1 rounded-xl">
+      {/* Expense Receipt Modal */}
+      {selectedExpense && (
+        <div className="fixed inset-0 z-50 flex flex-col bg-canvas dark:bg-zinc-950">
+          <header className="flex items-center justify-between h-14 px-4 border-b border-line bg-surface dark:bg-zinc-950">
+            <h2 className="font-bold text-lg text-ink">Expense Receipt</h2>
             <button
-              onClick={() => setRideFilter('ALL')}
-              className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-all ${rideFilter === 'ALL' ? 'bg-white dark:bg-zinc-700 shadow-sm' : 'text-zinc-500'}`}
+              onClick={() => setSelectedExpenseId(null)}
+              className="p-2 rounded-full hover:bg-canvas text-ink-soft cursor-pointer"
             >
-              All
+              <X className="h-6 w-6" />
             </button>
-            <button
-              onClick={() => setRideFilter('CASH')}
-              className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-all ${rideFilter === 'CASH' ? 'bg-white dark:bg-zinc-700 shadow-sm' : 'text-zinc-500'}`}
-            >
-              Cash
-            </button>
-            <button
-              onClick={() => setRideFilter('VOUCHER')}
-              className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-all ${rideFilter === 'VOUCHER' ? 'bg-white dark:bg-zinc-700 shadow-sm' : 'text-zinc-500'}`}
-            >
-              Voucher
-            </button>
+          </header>
+
+          <div className="flex-1 overflow-y-auto p-4 space-y-4 max-w-md mx-auto w-full pb-12">
+            <Card className="border-line bg-surface">
+              <CardContent className="p-4 divide-y divide-line text-sm">
+                <div className="flex justify-between items-center pb-3">
+                  <span className="text-ink-soft">Amount</span>
+                  <span className="text-2xl font-bold tabular-nums text-danger">
+                    {formatSar(selectedExpense.amount)}
+                  </span>
+                </div>
+                <div className="flex justify-between py-3">
+                  <span className="text-ink-soft">For</span>
+                  <span className="font-semibold text-ink">{selectedExpense.category}</span>
+                </div>
+                <div className="flex justify-between py-3">
+                  <span className="text-ink-soft">Date</span>
+                  <span className="font-semibold text-ink">{selectedExpense.date}</span>
+                </div>
+                <div className="flex justify-between py-3">
+                  <span className="text-ink-soft">Paid With</span>
+                  <span className="font-semibold text-ink">
+                    {selectedExpense.paymentSource === 'Own Money' ? 'My Money' : selectedExpense.paymentSource}
+                  </span>
+                </div>
+                {selectedExpense.description && (
+                  <div className="flex justify-between py-3 gap-4">
+                    <span className="text-ink-soft">Note</span>
+                    <span className="font-medium text-ink text-right">{selectedExpense.description}</span>
+                  </div>
+                )}
+                <div className="flex justify-between pt-3">
+                  <span className="text-ink-soft">Status</span>
+                  <SyncBadge kind="expense" entry={selectedExpense} />
+                </div>
+              </CardContent>
+            </Card>
+
+            {selectedExpense.receiptImageBase64 ? (
+              <div className="rounded-2xl border border-line bg-surface p-3 space-y-2">
+                <p className="text-xs font-semibold text-ink-soft">Receipt Photo</p>
+                <img
+                  src={selectedExpense.receiptImageBase64}
+                  alt="Receipt"
+                  className="w-full rounded-xl border border-line"
+                />
+              </div>
+            ) : (
+              <div className="rounded-xl border border-line bg-surface p-4 text-center text-sm text-ink-soft">
+                No receipt photo
+              </div>
+            )}
           </div>
+        </div>
+      )}
 
-          {filteredRides?.length === 0 ? (
-            <EmptyState icon={Car} title="No rides yet" description="Your logged rides will appear here." />
-          ) : (
-            Object.entries(groupByDate(filteredRides ?? [])).map(([date, rides]) => (
-              <div key={date} className="space-y-2">
-                <div className="flex justify-between items-center px-1 py-2 border-b border-zinc-200 dark:border-zinc-800">
-                  <span className="text-xs font-bold text-zinc-500 uppercase tracking-wider">
-                    {new Date(date + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
-                  </span>
-                  <span className="text-xs font-bold text-emerald-600">{formatSar(rides.reduce((s, r) => s + r.amount, 0))}</span>
-                </div>
-                {rides.map(ride => (
-                  <Card key={ride.id} className="overflow-hidden">
-                    <CardContent className="p-4 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          {ride.revenueType === 'CASH' ? (
-                            <div className="h-8 w-8 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-600">
-                              <Wallet className="h-4 w-4" />
-                            </div>
-                          ) : (
-                            <div className="h-8 w-8 rounded-full bg-amber-100 flex items-center justify-center text-amber-600">
-                              <Building className="h-4 w-4" />
-                            </div>
-                          )}
-                          <div>
-                            {editingId === ride.id ? (
-                              <input
-                                type="number"
-                                value={editAmount}
-                                onChange={(e) => setEditAmount(e.target.value)}
-                                onBlur={() => handleEditSave('ride')}
-                                onKeyDown={(e) => e.key === 'Enter' && handleEditSave('ride')}
-                                className="w-24 px-1 py-0.5 text-sm font-semibold border rounded dark:bg-zinc-800 dark:border-zinc-700"
-                                autoFocus
-                              />
-                            ) : (
-                              <div className="flex items-center gap-2">
-                                <p className="font-semibold tabular-nums">{formatSar(ride.amount)}</p>
-                                {ride.date === todayStr && ride.syncStatus !== 'failed' && (
-                                  <button onClick={() => handleEditStart(ride)} className="p-1 text-zinc-400 hover:text-navy dark:text-gold">
-                                    <PencilLine className="h-3.5 w-3.5" />
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                            <p className="text-[10px] text-zinc-500 font-medium tracking-wider uppercase">
-                              {ride.date} • {ride.time || new Date(ride.createdAt).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
-                            </p>
-                          </div>
-                        </div>
-                        
-                        <div className="text-right">
-                          <div className={`text-xs font-bold px-2 py-1 rounded-md ${
-                            ride.revenueType === 'CASH' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
-                          }`}>
-                            {ride.revenueType}
-                          </div>
-                        </div>
-                      </div>
-                      
-                      {ride.revenueType === 'VOUCHER' && ride.payerId && (
-                        <div className="text-xs text-zinc-600 bg-zinc-50 p-2 rounded-md">
-                          Payer: <span className="font-semibold">{getPayerName(ride.payerId)}</span>
-                          {ride.voucherReference && <span className="ml-2 text-zinc-400">({ride.voucherReference})</span>}
-                        </div>
-                      )}
+      <div className="p-4 space-y-4">
+        <header className="pt-2 flex items-center justify-between">
+          <h1 className="text-2xl font-bold tracking-tight text-ink">History</h1>
+          <Link
+            href={activeTab === 'expenses' ? '/driver/add-expense' : '/driver/add-ride'}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-navy px-3.5 py-2 text-xs font-bold text-white hover:bg-navy-deep"
+          >
+            <Plus className="h-4 w-4 text-gold" strokeWidth={2.5} />
+            {activeTab === 'expenses' ? 'Add Expense' : 'Add Ride'}
+          </Link>
+        </header>
 
-                      <div className="flex items-center justify-between text-xs pt-2 border-t">
-                        <div className="flex items-center gap-1 font-medium">
-                          {ride.paymentStatus === 'Received' ? (
-                            <><CheckCircle2 className="h-4 w-4 text-emerald-500" /><span className="text-emerald-600">Received</span></>
-                          ) : ride.paymentStatus === 'Collected' ? (
-                            <><CheckCircle2 className="h-4 w-4 text-emerald-500" /><span className="text-emerald-600">Payment Collected</span></>
-                          ) : (
-                            <><Circle className="h-4 w-4 text-amber-500" /><span className="text-amber-600">Awaiting Payment</span></>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2 text-zinc-400">
-                          {/* Mark Collected button for outstanding voucher rides */}
-                          {ride.revenueType === 'VOUCHER' && ride.paymentStatus === 'Outstanding' && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="h-6 px-2 text-[10px] gap-1 text-emerald-600 border-emerald-200 hover:bg-emerald-50"
-                              disabled={collectingId === ride.id}
-                              onClick={() => markVoucherCollected(ride.id)}
+        {/* Simple Date Filter Pills */}
+        <div className="grid grid-cols-4 gap-1.5 bg-surface border border-line p-1 rounded-xl">
+          {(['Today', 'Week', 'Month', 'All'] as const).map((df) => (
+            <button
+              key={df}
+              type="button"
+              onClick={() => setDateFilter(df)}
+              className={`py-2 text-xs font-bold rounded-lg cursor-pointer ${
+                dateFilter === df ? 'bg-navy text-white' : 'text-ink-soft hover:text-ink'
+              }`}
+            >
+              {df}
+            </button>
+          ))}
+        </div>
+
+        <Tabs
+          value={activeTab}
+          onValueChange={(v) => setActiveTab(v === 'expenses' ? 'expenses' : 'rides')}
+          className="w-full"
+        >
+          <TabsList className="grid w-full grid-cols-2 h-11">
+            <TabsTrigger value="rides" className="font-bold">
+              Rides
+            </TabsTrigger>
+            <TabsTrigger value="expenses" className="font-bold">
+              Expenses
+            </TabsTrigger>
+          </TabsList>
+
+          {/* RIDES TAB */}
+          <TabsContent value="rides" className="space-y-4 mt-3">
+            <div className="grid grid-cols-3 gap-1.5 bg-surface border border-line p-1 rounded-xl">
+              {(['ALL', 'CASH', 'VOUCHER'] as const).map((rf) => (
+                <button
+                  key={rf}
+                  type="button"
+                  onClick={() => setRideFilter(rf)}
+                  className={`py-1.5 text-xs font-bold rounded-lg cursor-pointer ${
+                    rideFilter === rf ? 'bg-navy text-white' : 'text-ink-soft'
+                  }`}
+                >
+                  {rf === 'ALL' ? 'All' : rf === 'CASH' ? 'Cash' : 'Voucher'}
+                </button>
+              ))}
+            </div>
+
+            {filteredRides?.length === 0 ? (
+              <EmptyState icon={Car} title="No rides" description="Tap Add Ride on Home to log one." />
+            ) : (
+              Object.entries(groupByDate(filteredRides ?? [])).map(([date, rides]) => (
+                <div key={date} className="space-y-2">
+                  <div className="flex justify-between items-center px-1 py-1.5 border-b border-line">
+                    <span className="text-xs font-bold text-ink-soft">
+                      {date === todayStr
+                        ? 'Today'
+                        : new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', {
+                            weekday: 'short',
+                            day: 'numeric',
+                            month: 'short',
+                            timeZone: 'UTC',
+                          })}
+                    </span>
+                    <span className="text-xs font-bold tabular-nums text-success">
+                      {formatSar(rides.reduce((s, r) => s + r.amount, 0))}
+                    </span>
+                  </div>
+
+                  {rides.map((ride) => (
+                    <Card key={ride.id} className="border-line bg-surface">
+                      <CardContent className="p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div
+                              className={`h-10 w-10 rounded-full flex items-center justify-center shrink-0 ${
+                                ride.revenueType === 'CASH'
+                                  ? 'bg-success/10 text-success'
+                                  : 'bg-warning/10 text-warning'
+                              }`}
                             >
-                              <CheckCircle2 className="h-3 w-3" />
-                              {collectingId === ride.id ? '...' : 'Mark Collected'}
-                            </Button>
-                          )}
-                          {ride.date !== todayStr && ride.syncStatus === 'synced' && (
-                            <button
-                              onClick={() => setCorrectionTarget({ type: 'ride', id: serverId(ride.id), date: ride.date, amount: ride.amount })}
-                              className="flex items-center gap-0.5 text-amber-500 hover:text-amber-600 font-medium"
-                            >
-                              <Flag className="h-3 w-3" /> Flag
-                            </button>
-                          )}
-                          <SyncBadge kind="ride" entry={ride} />
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
-            ))
-          )}
-        </TabsContent>
-        
-        <TabsContent value="expenses" className="space-y-4 mt-4">
-          {filteredExpenses?.length === 0 ? (
-            <EmptyState icon={Receipt} title="No expenses yet" description="Your logged expenses will appear here." />
-          ) : (
-            Object.entries(groupByDate(filteredExpenses ?? [])).map(([date, exps]) => (
-              <div key={date} className="space-y-2">
-                <div className="flex justify-between items-center px-1 py-2 border-b border-zinc-200 dark:border-zinc-800">
-                  <span className="text-xs font-bold text-zinc-500 uppercase tracking-wider">
-                    {new Date(date + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
-                  </span>
-                  <span className="text-xs font-bold text-emerald-600">{formatSar(exps.reduce((s, r) => s + r.amount, 0))}</span>
-                </div>
-                {exps.map(exp => (
-                  <Card key={exp.id} className="overflow-hidden">
-                    <CardContent className="p-4 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                          <div className="h-10 w-10 rounded-full bg-rose-100 dark:bg-rose-900/30 flex items-center justify-center text-rose-600 dark:text-rose-400">
-                            <Receipt className="h-5 w-5" />
+                              {ride.revenueType === 'CASH' ? (
+                                <Wallet className="h-5 w-5" />
+                              ) : (
+                                <Building className="h-5 w-5" />
+                              )}
+                            </div>
+
+                            <div className="min-w-0">
+                              {editingId === ride.id ? (
+                                <input
+                                  type="number"
+                                  value={editAmount}
+                                  onChange={(e) => setEditAmount(e.target.value)}
+                                  onBlur={() => handleEditSave('ride')}
+                                  onKeyDown={(e) => e.key === 'Enter' && handleEditSave('ride')}
+                                  className="w-28 px-2 py-1 text-base font-bold border border-navy rounded-lg"
+                                  autoFocus
+                                />
+                              ) : (
+                                <div className="flex items-center gap-2">
+                                  <p className="text-base font-bold tabular-nums text-ink">
+                                    {formatSar(ride.amount)}
+                                  </p>
+                                  {ride.date === todayStr && ride.syncStatus !== 'failed' && (
+                                    <button
+                                      onClick={() => handleEditStart(ride)}
+                                      className="p-1 text-ink-soft hover:text-navy cursor-pointer"
+                                      aria-label="Edit amount"
+                                    >
+                                      <PencilLine className="h-4 w-4" />
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                              <p className="text-xs text-ink-soft truncate">
+                                {ride.revenueType === 'CASH'
+                                  ? 'Cash'
+                                  : getPayerName(ride.payerId) || 'Voucher'}
+                                {ride.time ? ` · ${ride.time}` : ''}
+                              </p>
+                            </div>
                           </div>
-                          <div>
-                            {editingId === exp.id ? (
-                              <input
-                                type="number"
-                                value={editAmount}
-                                onChange={(e) => setEditAmount(e.target.value)}
-                                onBlur={() => handleEditSave('expense')}
-                                onKeyDown={(e) => e.key === 'Enter' && handleEditSave('expense')}
-                                className="w-24 px-1 py-0.5 text-sm font-semibold border rounded dark:bg-zinc-800 dark:border-zinc-700"
-                                autoFocus
-                              />
+
+                          <span
+                            className={`text-xs font-bold px-2.5 py-1 rounded-full shrink-0 ${
+                              ride.revenueType === 'CASH'
+                                ? 'bg-success/10 text-success'
+                                : 'bg-warning/10 text-warning'
+                            }`}
+                          >
+                            {ride.revenueType === 'CASH' ? 'Cash' : 'Voucher'}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between text-xs pt-2 border-t border-line">
+                          <div className="flex items-center gap-1.5 font-semibold">
+                            {ride.paymentStatus === 'Received' || ride.paymentStatus === 'Collected' ? (
+                              <>
+                                <CheckCircle2 className="h-4 w-4 text-success" />
+                                <span className="text-success">Paid</span>
+                              </>
                             ) : (
-                              <div className="flex items-center gap-2">
-                                <p className="font-semibold text-lg tabular-nums">{formatSar(exp.amount)}</p>
-                                {exp.date === todayStr && exp.syncStatus !== 'failed' && (
-                                  <button onClick={() => handleEditStart(exp)} className="p-1 text-zinc-400 hover:text-navy dark:text-gold">
-                                    <PencilLine className="h-3.5 w-3.5" />
-                                  </button>
-                                )}
-                              </div>
+                              <>
+                                <Circle className="h-4 w-4 text-warning" />
+                                <span className="text-warning">Unpaid</span>
+                              </>
                             )}
-                            <p className="text-xs text-zinc-500 capitalize">{exp.category}</p>
+                          </div>
+
+                          <div className="flex items-center gap-3">
+                            {ride.revenueType === 'VOUCHER' && ride.paymentStatus === 'Outstanding' && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-7 px-2.5 text-xs font-bold text-success border-success/30 hover:bg-success/10"
+                                disabled={collectingId === ride.id}
+                                onClick={() => markVoucherCollected(ride.id)}
+                              >
+                                {collectingId === ride.id ? '…' : 'Mark Paid'}
+                              </Button>
+                            )}
+                            {ride.date !== todayStr && ride.syncStatus === 'synced' && (
+                              <button
+                                onClick={() =>
+                                  setCorrectionTarget({
+                                    type: 'ride',
+                                    id: serverId(ride.id),
+                                    date: ride.date,
+                                    amount: ride.amount,
+                                  })
+                                }
+                                className="flex items-center gap-1 text-warning font-semibold cursor-pointer"
+                              >
+                                <Flag className="h-3.5 w-3.5" /> Ask Fix
+                              </button>
+                            )}
+                            <SyncBadge kind="ride" entry={ride} />
                           </div>
                         </div>
-                        <div className="text-right space-y-1">
-                          <p className="text-xs font-medium bg-zinc-100 px-2 py-1 rounded">
-                            {exp.paymentSource}
-                          </p>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              ))
+            )}
+          </TabsContent>
+
+          {/* EXPENSES TAB */}
+          <TabsContent value="expenses" className="space-y-4 mt-3">
+            {filteredExpenses?.length === 0 ? (
+              <EmptyState icon={Receipt} title="No expenses" description="Tap Add Expense on Home to log one." />
+            ) : (
+              Object.entries(groupByDate(filteredExpenses ?? [])).map(([date, exps]) => (
+                <div key={date} className="space-y-2">
+                  <div className="flex justify-between items-center px-1 py-1.5 border-b border-line">
+                    <span className="text-xs font-bold text-ink-soft">
+                      {date === todayStr
+                        ? 'Today'
+                        : new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', {
+                            weekday: 'short',
+                            day: 'numeric',
+                            month: 'short',
+                            timeZone: 'UTC',
+                          })}
+                    </span>
+                    <span className="text-xs font-bold tabular-nums text-danger">
+                      {formatSar(exps.reduce((s, r) => s + r.amount, 0))}
+                    </span>
+                  </div>
+
+                  {exps.map((exp) => (
+                    <Card
+                      key={exp.id}
+                      className="border-line bg-surface cursor-pointer hover:border-navy/30"
+                      onClick={() => setSelectedExpenseId(exp.id)}
+                    >
+                      <CardContent className="p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="h-10 w-10 rounded-full bg-danger/10 text-danger flex items-center justify-center shrink-0">
+                              <Receipt className="h-5 w-5" />
+                            </div>
+                            <div className="min-w-0">
+                              {editingId === exp.id ? (
+                                <input
+                                  type="number"
+                                  value={editAmount}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onChange={(e) => setEditAmount(e.target.value)}
+                                  onBlur={() => handleEditSave('expense')}
+                                  onKeyDown={(e) => e.key === 'Enter' && handleEditSave('expense')}
+                                  className="w-28 px-2 py-1 text-base font-bold border border-navy rounded-lg"
+                                  autoFocus
+                                />
+                              ) : (
+                                <div className="flex items-center gap-2">
+                                  <p className="text-base font-bold tabular-nums text-ink">
+                                    {formatSar(exp.amount)}
+                                  </p>
+                                  {exp.date === todayStr && exp.syncStatus !== 'failed' && (
+                                    <button
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleEditStart(exp);
+                                      }}
+                                      className="p-1 text-ink-soft hover:text-navy cursor-pointer"
+                                      aria-label="Edit amount"
+                                    >
+                                      <PencilLine className="h-4 w-4" />
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                              <p className="text-xs text-ink-soft truncate">{exp.category}</p>
+                            </div>
+                          </div>
+
+                          <span className="text-xs font-semibold bg-canvas border border-line px-2.5 py-1 rounded-full shrink-0 text-ink-soft">
+                            {exp.paymentSource === 'Own Money' ? 'My Money' : exp.paymentSource}
+                          </span>
                         </div>
-                      </div>
-                      <div className="flex items-center justify-between text-[10px] text-zinc-500 pt-2 border-t">
-                         <span>{exp.date} • {new Date(exp.createdAt).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
-                         <div className="flex items-center gap-2">
-                           {exp.date !== todayStr && exp.syncStatus === 'synced' && (
-                             <button
-                               onClick={() => setCorrectionTarget({ type: 'expense', id: serverId(exp.id), date: exp.date, amount: exp.amount })}
-                               className="flex items-center gap-0.5 text-amber-500 hover:text-amber-600 font-medium"
-                             >
-                               <Flag className="h-3 w-3" /> Flag
-                             </button>
-                           )}
-                           <SyncBadge kind="expense" entry={exp} />
-                         </div>
-                       </div>
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
-            ))
-          )}
-        </TabsContent>
-      </Tabs>
-    </div>
+
+                        <div className="flex items-center justify-between text-xs pt-2 border-t border-line">
+                          <span className="font-semibold text-navy dark:text-gold">
+                            {exp.receiptImageBase64 ? 'View Receipt' : 'No Receipt'}
+                          </span>
+                          <div className="flex items-center gap-3">
+                            {exp.date !== todayStr && exp.syncStatus === 'synced' && (
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setCorrectionTarget({
+                                    type: 'expense',
+                                    id: serverId(exp.id),
+                                    date: exp.date,
+                                    amount: exp.amount,
+                                  });
+                                }}
+                                className="flex items-center gap-1 text-warning font-semibold cursor-pointer"
+                              >
+                                <Flag className="h-3.5 w-3.5" /> Ask Fix
+                              </button>
+                            )}
+                            <SyncBadge kind="expense" entry={exp} />
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              ))
+            )}
+          </TabsContent>
+        </Tabs>
+      </div>
     </>
+  );
+}
+
+export default function DriverHistoryPage() {
+  return (
+    <Suspense fallback={<div className="p-4 text-sm text-ink-soft">Loading…</div>}>
+      <DriverHistoryContent />
+    </Suspense>
   );
 }

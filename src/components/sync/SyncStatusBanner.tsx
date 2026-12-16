@@ -3,121 +3,113 @@
 /**
  * SyncStatusBanner.tsx
  *
- * Displays a slim top banner showing the current sync state:
- *  - Hidden   when everything is synced and online
- *  - Blue     when a sync is actively running
- *  - Red      when the server rejected entries (stays until the driver acts)
- *  - Amber    when offline with pending records, or retrying after an error
- *  - Green    flash when sync just completed successfully (auto-hides after 3s)
+ * Slim, plain-English top status bar for the driver app:
+ *  - Hidden  when online & synced
+ *  - Navy    when uploading
+ *  - Red     when an entry needs attention
+ *  - Amber   when offline or waiting to upload
+ *  - Green   briefly right after upload finishes
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useSyncStatus } from '@/lib/sync/use-sync-status';
 import { runSync } from '@/lib/sync/sync-engine';
 import { WifiOff, RefreshCw, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 
+function subscribeOnline(cb: () => void) {
+  window.addEventListener('online', cb);
+  window.addEventListener('offline', cb);
+  return () => {
+    window.removeEventListener('online', cb);
+    window.removeEventListener('offline', cb);
+  };
+}
+
 export function SyncStatusBanner() {
   const { pendingCount, failedCount, isSyncing, lastSyncedAt, lastError } = useSyncStatus();
-  const [isOnline, setIsOnline] = useState(true);
+  const isOnline = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
   const [showSuccess, setShowSuccess] = useState(false);
-  const [prevSyncedAt, setPrevSyncedAt] = useState<Date | null>(null);
+  const prevSyncedRef = useRef<Date | null>(null);
 
   useEffect(() => {
-    setIsOnline(navigator.onLine);
-    const on  = () => setIsOnline(true);
-    const off = () => setIsOnline(false);
-    window.addEventListener('online', on);
-    window.addEventListener('offline', off);
-    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
-  }, []);
-
-  // Flash green for 3 seconds after a successful sync
-  useEffect(() => {
-    if (lastSyncedAt && lastSyncedAt !== prevSyncedAt) {
-      setPrevSyncedAt(lastSyncedAt);
+    if (lastSyncedAt && lastSyncedAt !== prevSyncedRef.current) {
+      prevSyncedRef.current = lastSyncedAt;
       if (pendingCount === 0 && failedCount === 0 && !lastError) {
-        setShowSuccess(true);
-        const t = setTimeout(() => setShowSuccess(false), 3000);
-        return () => clearTimeout(t);
+        const showTimer = setTimeout(() => setShowSuccess(true), 0);
+        const hideTimer = setTimeout(() => setShowSuccess(false), 3000);
+        return () => {
+          clearTimeout(showTimer);
+          clearTimeout(hideTimer);
+        };
       }
     }
-  }, [lastSyncedAt, pendingCount, failedCount, lastError, prevSyncedAt]);
+  }, [lastSyncedAt, pendingCount, failedCount, lastError]);
 
-  // ── Syncing in progress ────────────────────────────────────────────────────
   if (isSyncing) {
     return (
-      <div className="fixed top-0 left-0 right-0 z-50 flex items-center justify-center gap-2 bg-navy text-white text-xs font-semibold py-1.5">
+      <div className="fixed top-0 left-0 right-0 z-50 flex items-center justify-center gap-2 bg-navy text-white text-xs font-semibold py-2">
         <Loader2 className="h-4 w-4 animate-spin text-gold" />
-        Syncing {pendingCount > 0 ? `${pendingCount} record${pendingCount > 1 ? 's' : ''}` : 'data'}…
+        Saving {pendingCount > 0 ? `${pendingCount} item${pendingCount > 1 ? 's' : ''}` : ''}…
       </div>
     );
   }
 
-  // ── Entries the server rejected: the driver has to act ─────────────────────
   if (failedCount > 0) {
     return (
-      <div className="fixed top-0 left-0 right-0 z-50 flex items-center justify-center gap-2 bg-rose-600 text-white text-xs font-semibold py-1.5">
-        <AlertCircle className="h-3 w-3 shrink-0" />
-        <span>{failedCount} entr{failedCount > 1 ? 'ies were' : 'y was'} not accepted</span>
-        <Link href="/driver/history" className="ml-2 underline underline-offset-2 hover:no-underline">
-          See why
+      <div className="fixed top-0 left-0 right-0 z-50 flex items-center justify-center gap-2 bg-danger text-white text-xs font-semibold py-2">
+        <AlertCircle className="h-4 w-4 shrink-0" />
+        <span>{failedCount} item{failedCount > 1 ? 's' : ''} not saved</span>
+        <Link href="/driver/history" className="ml-1 underline underline-offset-2">
+          Check
         </Link>
       </div>
     );
   }
 
-  // ── Temporary upload problem: retries automatically ───────────────────────
   if (lastError) {
     return (
-      <div className="fixed top-0 left-0 right-0 z-50 flex items-center justify-center gap-2 bg-amber-500 text-white text-xs font-semibold py-1.5">
-        <AlertCircle className="h-3 w-3 shrink-0" />
-        <span>{lastError}</span>
-        <button
-          onClick={() => runSync(true)}
-          className="ml-2 underline underline-offset-2 hover:no-underline"
-        >
-          Retry now
+      <div className="fixed top-0 left-0 right-0 z-50 flex items-center justify-center gap-2 bg-warning text-white text-xs font-semibold py-2">
+        <AlertCircle className="h-4 w-4 shrink-0" />
+        <span>Upload failed</span>
+        <button onClick={() => runSync(true)} className="ml-1 underline underline-offset-2 cursor-pointer">
+          Try again
         </button>
       </div>
     );
   }
 
-  // ── Offline with pending records ───────────────────────────────────────────
   if (!isOnline) {
     return (
-      <div className="fixed top-0 left-0 right-0 z-50 flex items-center justify-center gap-2 bg-amber-500 text-white text-xs font-semibold py-1.5">
-        <WifiOff className="h-3 w-3 shrink-0" />
-        Offline — data saved locally
+      <div className="fixed top-0 left-0 right-0 z-50 flex items-center justify-center gap-2 bg-warning text-white text-xs font-semibold py-2">
+        <WifiOff className="h-4 w-4 shrink-0" />
+        Offline — saved on phone
         {pendingCount > 0 && (
-          <span className="bg-white/20 px-1.5 py-0.5 rounded-full">
-            {pendingCount} pending
+          <span className="bg-white/20 px-2 py-0.5 rounded-full">
+            {pendingCount}
           </span>
         )}
       </div>
     );
   }
 
-  // ── Online but still has pending records (rare: upload slow / partial) ─────
   if (pendingCount > 0) {
     return (
-      <div className="fixed top-0 left-0 right-0 z-50 flex items-center justify-center gap-2 bg-amber-400 text-white text-xs font-semibold py-1.5">
-        <RefreshCw className="h-3 w-3 shrink-0" />
-        {pendingCount} record{pendingCount > 1 ? 's' : ''} waiting to sync…
+      <div className="fixed top-0 left-0 right-0 z-50 flex items-center justify-center gap-2 bg-warning text-white text-xs font-semibold py-2">
+        <RefreshCw className="h-4 w-4 shrink-0" />
+        {pendingCount} waiting to upload…
       </div>
     );
   }
 
-  // ── Just synced success flash ──────────────────────────────────────────────
   if (showSuccess) {
     return (
-      <div className="fixed top-0 left-0 right-0 z-50 flex items-center justify-center gap-2 bg-emerald-500 text-white text-xs font-semibold py-1.5 transition-all">
-        <CheckCircle2 className="h-3 w-3" />
-        All data synced ✓
+      <div className="fixed top-0 left-0 right-0 z-50 flex items-center justify-center gap-2 bg-success text-white text-xs font-semibold py-2">
+        <CheckCircle2 className="h-4 w-4" />
+        Saved
       </div>
     );
   }
 
-  // All good — banner hidden
   return null;
 }

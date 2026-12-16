@@ -1,135 +1,158 @@
 'use client';
 
 import { useState } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
-import { db } from '@/lib/db/dexie';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { ArrowLeft, Building, ChevronDown, ChevronUp, FileText } from 'lucide-react';
 import Link from 'next/link';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { ArrowLeft, Building, CheckCircle2, ChevronDown, ChevronUp } from 'lucide-react';
+import { db } from '@/lib/db/dexie';
+import { Card, CardContent } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
 import { useMyRides } from '@/lib/db/use-my-entries';
 import { formatSar } from '@/lib/format';
+import { createClient } from '@/lib/supabase/client';
+import { useToast } from '@/components/ui/ToastProvider';
+
+const serverId = (id: string) => id.replace(/^srv-/, '');
 
 export default function VouchersPage() {
+  const toast = useToast();
   const allRides = useMyRides() ?? [];
   const payers = useLiveQuery(() => db.payers.toArray(), [], []);
 
   const [expandedPayerId, setExpandedPayerId] = useState<string | null>(null);
+  const [collectingId, setCollectingId] = useState<string | null>(null);
 
-  const voucherRides = allRides.filter(r => r.revenueType === 'VOUCHER');
+  const voucherRides = allRides.filter((r) => r.revenueType === 'VOUCHER');
   const totalVoucherRevenue = voucherRides.reduce((sum, r) => sum + r.amount, 0);
-  const collectedVoucherRevenue = voucherRides.filter(r => r.paymentStatus === 'Collected').reduce((sum, r) => sum + r.amount, 0);
+  const collectedVoucherRevenue = voucherRides
+    .filter((r) => r.paymentStatus === 'Collected')
+    .reduce((sum, r) => sum + r.amount, 0);
   const outstandingVoucherRevenue = totalVoucherRevenue - collectedVoucherRevenue;
 
-  // Group by payer
   const ridesByPayer = voucherRides.reduce((acc, ride) => {
-    if (!ride.payerId) return acc;
-    if (!acc[ride.payerId]) {
-      acc[ride.payerId] = [];
-    }
-    acc[ride.payerId].push(ride);
+    const key = ride.payerId || 'unknown';
+    if (!acc[key]) acc[key] = [];
+    acc[key].push(ride);
     return acc;
   }, {} as Record<string, typeof voucherRides>);
 
-  const togglePayer = (payerId: string) => {
-    setExpandedPayerId(prev => prev === payerId ? null : payerId);
-  };
+  const getPayerName = (id: string) => payers.find((p) => p.id === id)?.name || 'Company';
 
-  const getPayerName = (id: string) => {
-    return payers.find(p => p.id === id)?.name || 'Unknown Payer';
+  const markPaid = async (rideId: string) => {
+    setCollectingId(rideId);
+    try {
+      const ride = await db.rides.get(rideId);
+      if (ride?.syncStatus === 'synced') {
+        const { error } = await createClient().rpc('collect_voucher', { p_ride_id: serverId(rideId) });
+        if (error) throw new Error(error.message);
+      }
+      await db.rides.update(rideId, { paymentStatus: 'Collected' });
+      toast.success('Voucher marked paid');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not update voucher');
+    }
+    setCollectingId(null);
   };
 
   return (
-    <div className="flex flex-col min-h-screen bg-zinc-50 dark:bg-zinc-950">
-      <header className="flex items-center h-14 px-4 border-b bg-white dark:bg-zinc-950 dark:border-zinc-800 sticky top-0 z-10 shadow-sm">
-        <Link href="/driver" className="mr-4 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100">
-          <ArrowLeft className="h-5 w-5" />
+    <div className="flex flex-col min-h-screen bg-canvas dark:bg-zinc-950">
+      <header className="flex items-center h-14 px-4 border-b border-line bg-surface dark:bg-zinc-950 sticky top-0 z-10">
+        <Link href="/driver" className="mr-3 p-1 text-ink-soft hover:text-ink">
+          <ArrowLeft className="h-6 w-6" />
         </Link>
-        <h1 className="font-bold text-lg tracking-tight">Voucher Receivables</h1>
+        <h1 className="font-bold text-lg text-ink">Unpaid Vouchers</h1>
       </header>
 
-      <main className="flex-1 p-4 pb-32 space-y-6">
-        
-        {/* BIG SUMMARY CARD */}
-        <Card className="border-amber-500 bg-amber-500 text-white shadow-lg overflow-hidden">
-          <CardHeader className="p-5 pb-2 text-center">
-            <CardTitle className="text-sm font-medium text-amber-100 uppercase tracking-wider">
-              Total Outstanding
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-5 pt-0 text-center space-y-4">
-            <div className="text-5xl font-bold tracking-tight">
-              {formatSar(outstandingVoucherRevenue)}
+      <main className="flex-1 p-4 space-y-4">
+        <Card className="border-navy bg-navy text-white shadow-sm">
+          <CardContent className="p-5 text-center space-y-3">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-gold">Unpaid Total</p>
+              <div className="text-4xl font-bold tabular-nums mt-1">
+                {formatSar(outstandingVoucherRevenue)}
+              </div>
             </div>
-            <div className="grid grid-cols-2 gap-2 text-sm pt-4 border-t border-amber-400/50">
+            <div className="grid grid-cols-2 gap-2 text-xs pt-3 border-t border-white/15">
               <div>
-                <p className="text-amber-200">Total Vouchers</p>
-                <p className="font-semibold">{formatSar(totalVoucherRevenue)}</p>
+                <p className="text-white/70">All Vouchers</p>
+                <p className="font-bold tabular-nums">{formatSar(totalVoucherRevenue)}</p>
               </div>
               <div>
-                <p className="text-amber-200">Collected</p>
-                <p className="font-semibold">{formatSar(collectedVoucherRevenue)}</p>
+                <p className="text-white/70">Paid</p>
+                <p className="font-bold tabular-nums">{formatSar(collectedVoucherRevenue)}</p>
               </div>
             </div>
           </CardContent>
         </Card>
 
-        {/* PAYER GROUPS */}
-        <div className="space-y-4">
-          <h2 className="font-bold text-lg px-1">Outstanding by Payer</h2>
-          
-          {Object.keys(ridesByPayer).length === 0 ? (
-            <div className="text-center p-8 text-zinc-500">No voucher rides recorded.</div>
+        <section className="space-y-2.5">
+          <h2 className="text-sm font-bold text-ink px-0.5">By Company</h2>
+
+          {outstandingVoucherRevenue === 0 ? (
+            <div className="rounded-xl border border-line bg-surface p-8 text-center text-sm text-ink-soft">
+              No unpaid vouchers.
+            </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               {Object.entries(ridesByPayer).map(([payerId, rides]) => {
-                const outstandingRides = rides.filter(r => r.paymentStatus !== 'Collected');
-                const outstandingAmount = outstandingRides.reduce((sum, r) => sum + r.amount, 0);
-                
-                if (outstandingAmount === 0) return null; // Don't show fully paid payers here
+                const unpaid = rides.filter((r) => r.paymentStatus !== 'Collected');
+                const unpaidTotal = unpaid.reduce((sum, r) => sum + r.amount, 0);
+                if (unpaidTotal === 0) return null;
 
                 const isExpanded = expandedPayerId === payerId;
 
                 return (
-                  <Card key={payerId} className="border-zinc-200 shadow-sm overflow-hidden">
-                    {/* PAYER HEADER (Clickable) */}
-                    <div 
-                      className="p-4 flex items-center justify-between cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-900/50 transition-colors"
-                      onClick={() => togglePayer(payerId)}
+                  <Card key={payerId} className="border-line bg-surface overflow-hidden">
+                    <button
+                      type="button"
+                      className="w-full p-4 flex items-center justify-between text-left hover:bg-canvas cursor-pointer"
+                      onClick={() => setExpandedPayerId((prev) => (prev === payerId ? null : payerId))}
                     >
-                      <div className="flex items-center gap-3">
-                        <div className="h-10 w-10 rounded-full bg-navy/10 dark:bg-slate-800 flex items-center justify-center text-navy dark:text-gold shrink-0">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="h-10 w-10 rounded-full bg-navy/10 flex items-center justify-center text-navy dark:text-gold shrink-0">
                           <Building className="h-5 w-5" />
                         </div>
-                        <div>
-                          <p className="font-semibold text-zinc-900 dark:text-zinc-100">{getPayerName(payerId)}</p>
-                          <p className="text-xs text-zinc-500">{outstandingRides.length} outstanding rides</p>
+                        <div className="min-w-0">
+                          <p className="font-bold text-ink truncate">{getPayerName(payerId)}</p>
+                          <p className="text-xs text-ink-soft">{unpaid.length} unpaid</p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-3">
-                        <div className="text-right">
-                          <p className="font-bold text-amber-600 dark:text-amber-500">
-                            {formatSar(outstandingAmount)}
-                          </p>
-                        </div>
-                        {isExpanded ? <ChevronUp className="h-5 w-5 text-zinc-400" /> : <ChevronDown className="h-5 w-5 text-zinc-400" />}
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-bold tabular-nums text-warning">
+                          {formatSar(unpaidTotal)}
+                        </span>
+                        {isExpanded ? (
+                          <ChevronUp className="h-5 w-5 text-ink-soft" />
+                        ) : (
+                          <ChevronDown className="h-5 w-5 text-ink-soft" />
+                        )}
                       </div>
-                    </div>
+                    </button>
 
-                    {/* EXPANDED RIDES LIST */}
                     {isExpanded && (
-                      <div className="bg-zinc-50 dark:bg-zinc-900/30 border-t dark:border-zinc-800 divide-y dark:divide-zinc-800">
-                        {outstandingRides.map(ride => (
-                          <div key={ride.id} className="p-3 pl-16 flex justify-between items-center text-sm">
-                            <div>
-                              <p className="font-medium text-zinc-700 dark:text-zinc-300">
+                      <div className="bg-canvas border-t border-line divide-y divide-line">
+                        {unpaid.map((ride) => (
+                          <div
+                            key={ride.id}
+                            className="px-4 py-3 flex justify-between items-center gap-3 text-sm"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-bold tabular-nums text-ink">{formatSar(ride.amount)}</p>
+                              <p className="text-xs text-ink-soft truncate">
                                 {ride.date}
-                                {ride.voucherReference && <span className="text-zinc-400 ml-2">({ride.voucherReference})</span>}
+                                {ride.voucherReference ? ` · #${ride.voucherReference}` : ''}
                               </p>
-                              {ride.notes && <p className="text-xs text-zinc-500">{ride.notes}</p>}
                             </div>
-                            <div className="font-semibold text-zinc-900 dark:text-zinc-100">
-                              {formatSar(ride.amount)}
-                            </div>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={collectingId === ride.id}
+                              onClick={() => markPaid(ride.id)}
+                              className="h-8 px-3 text-xs font-bold text-success border-success/30 hover:bg-success/10 shrink-0 gap-1"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              {collectingId === ride.id ? '…' : 'Mark Paid'}
+                            </Button>
                           </div>
                         ))}
                       </div>
@@ -139,8 +162,7 @@ export default function VouchersPage() {
               })}
             </div>
           )}
-        </div>
-
+        </section>
       </main>
     </div>
   );
