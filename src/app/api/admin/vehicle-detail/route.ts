@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
       p_end: end,
     }),
     includeDriver
-      ? admin.from('drivers').select('id, name, username').eq('vehicle_id', vehicleId).maybeSingle()
+      ? admin.from('drivers').select('id, name, username').is('deleted_at', null).eq('vehicle_id', vehicleId).maybeSingle()
       : Promise.resolve({ data: undefined, error: null }),
   ]);
 

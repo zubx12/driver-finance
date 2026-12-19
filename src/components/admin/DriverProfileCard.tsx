@@ -2,12 +2,14 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Briefcase,
   Car,
   Check,
   Pencil,
   Settings,
+  Trash2,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -15,6 +17,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AssignmentHistory } from '@/components/admin/AssignmentHistory';
+import { DeleteEntityModal } from '@/components/admin/DeleteEntityModal';
 import { DriverEmployment } from '@/components/admin/DriverEmployment';
 import type { DriverLiveBalance } from '@/lib/data/dailyLedger';
 import { formatSar } from '@/lib/format';
@@ -97,6 +100,8 @@ export function DriverProfileCard({
   const [bumpAgreement, setBumpAgreement] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const router = useRouter();
   const toast = useToast();
 
   const startEdit = () => {
@@ -493,6 +498,37 @@ export function DriverProfileCard({
       </Card>
 
       <AssignmentHistory driverId={driver.id} />
+
+      {/* Danger Zone: Delete Driver once dues are clear */}
+      <Card className="border-danger/30 bg-surface gap-0 py-0">
+        <CardContent className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h3 className="text-sm font-bold text-ink">Delete Driver</h3>
+            <p className="text-xs text-ink-soft mt-0.5">
+              Allowed once balance is SAR 0 with no waiting handovers or pending corrections. Past ledgers stay intact if rides exist.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setDeleteOpen(true)}
+            className="h-9 gap-1.5 border-danger/40 text-danger hover:bg-red-50 hover:text-danger dark:hover:bg-red-950/30 shrink-0"
+          >
+            <Trash2 className="h-4 w-4" />
+            Delete Driver
+          </Button>
+        </CardContent>
+      </Card>
+
+      <DeleteEntityModal
+        type="driver"
+        entityId={driver.id}
+        entityName={driver.name}
+        confirmMatch={driver.name}
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        onDeleted={() => router.push('/admin/drivers')}
+      />
     </div>
   );
 }

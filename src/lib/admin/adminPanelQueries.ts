@@ -72,7 +72,7 @@ export async function fetchOverviewDashboard(
 
   const [financialsRes, activeCountRes, dailyRes] = await Promise.all([
     supabase.rpc('get_period_financials', { p_start: range.start, p_end: range.end }),
-    admin.from('drivers').select('id', { count: 'exact', head: true }).eq('status', 'Active'),
+    admin.from('drivers').select('id', { count: 'exact', head: true }).is('deleted_at', null).eq('status', 'Active'),
     supabase.rpc('get_daily_totals', { p_start: range.start, p_end: range.end }),
   ]);
 
@@ -594,8 +594,8 @@ export async function fetchDailyEntriesPage(opts: {
 export async function fetchReportsOptions(): Promise<ReportsOptionsData> {
   const admin = getServiceAdmin();
   const [vehRes, drvRes] = await Promise.all([
-    admin.from('vehicles').select('id, plate_number, make, model').order('plate_number'),
-    admin.from('drivers').select('id, name').order('name'),
+    admin.from('vehicles').select('id, plate_number, make, model').is('deleted_at', null).order('plate_number'),
+    admin.from('drivers').select('id, name').is('deleted_at', null).order('name'),
   ]);
   if (vehRes.error) throw new Error(vehRes.error.message);
   if (drvRes.error) throw new Error(drvRes.error.message);
@@ -853,6 +853,7 @@ export async function fetchVehicleDetailBootstrap(opts: {
     admin
       .from('drivers')
       .select('id, name, username')
+      .is('deleted_at', null)
       .eq('vehicle_id', opts.vehicleId)
       .maybeSingle(),
   ]);

@@ -2,13 +2,14 @@
 
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { Search, Car, UserCheck, ShieldAlert, AlertTriangle, X, RefreshCw } from 'lucide-react';
+import { Search, Car, UserCheck, ShieldAlert, AlertTriangle, X, RefreshCw, Trash2 } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useAdminRealtime } from '@/lib/realtime/AdminRealtimeContext';
 import { useToast } from '@/components/ui/ToastProvider';
 import { FleetPaginationBar } from '@/components/admin/FleetPaginationBar';
+import { DeleteEntityModal } from '@/components/admin/DeleteEntityModal';
 import type { DriversPageResult } from '@/lib/admin/fleetQueries';
 
 type StatusFilter = 'current' | 'Leaving' | 'Left' | 'all';
@@ -44,6 +45,7 @@ export function DriversClient({ initialData }: { initialData: DriversPageResult 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('current');
   const [assignedFilter, setAssignedFilter] = useState<AssignedFilter>('all');
   const [reloadTick, setReloadTick] = useState(0);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
 
   const queryKey = makeKey(page, limit, debouncedSearch, statusFilter, assignedFilter);
 
@@ -379,16 +381,29 @@ export function DriversClient({ initialData }: { initialData: DriversPageResult 
                       </div>
                     </td>
                     <td className="px-5 py-3.5 text-right">
-                      <Link href={`/admin/drivers/${driver.id}`}>
+                      <div className="inline-flex items-center gap-1">
+                        <Link href={`/admin/drivers/${driver.id}`}>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-8 text-xs gap-1.5 text-navy dark:text-gold hover:text-navy hover:bg-slate-100"
+                          >
+                            <UserCheck className="h-3.5 w-3.5" />
+                            Open Driver
+                          </Button>
+                        </Link>
                         <Button
+                          type="button"
                           variant="ghost"
-                          size="sm"
-                          className="h-8 text-xs gap-1.5 text-navy dark:text-gold hover:text-navy hover:bg-slate-100"
+                          size="icon"
+                          aria-label={`Delete ${driver.name}`}
+                          title="Delete driver (dues clear required)"
+                          onClick={() => setDeleteTarget({ id: driver.id, name: driver.name })}
+                          className="h-8 w-8 text-zinc-400 hover:text-danger hover:bg-red-50 dark:hover:bg-red-950/30"
                         >
-                          <UserCheck className="h-3.5 w-3.5" />
-                          Open Driver
+                          <Trash2 className="h-3.5 w-3.5" />
                         </Button>
-                      </Link>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -410,6 +425,23 @@ export function DriversClient({ initialData }: { initialData: DriversPageResult 
           />
         </CardContent>
       </Card>
+
+      {deleteTarget && (
+        <DeleteEntityModal
+          type="driver"
+          entityId={deleteTarget.id}
+          entityName={deleteTarget.name}
+          confirmMatch={deleteTarget.name}
+          open={Boolean(deleteTarget)}
+          onOpenChange={(next) => {
+            if (!next) setDeleteTarget(null);
+          }}
+          onDeleted={() => {
+            driversCache.clear();
+            setReloadTick((t) => t + 1);
+          }}
+        />
+      )}
     </div>
   );
 }

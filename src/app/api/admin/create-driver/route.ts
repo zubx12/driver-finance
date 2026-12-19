@@ -74,6 +74,7 @@ export async function POST(request: NextRequest) {
     const { data: existingIqama } = await adminClient
       .from('drivers')
       .select('id, name')
+      .is('deleted_at', null)
       .eq('iqama_number', trimmedIqama)
       .maybeSingle();
     if (existingIqama) {

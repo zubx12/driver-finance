@@ -1,9 +1,9 @@
 'use client';
 
-import { useState, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useState, useRef } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Calendar, Camera, CheckCircle2, Image as ImageIcon } from 'lucide-react';
+import { ArrowLeft, Calendar, Camera, CheckCircle2, Image as ImageIcon, MapPin } from 'lucide-react';
 import { addDays, riyadhToday } from '@/lib/dates';
 import { useDriver } from '@/contexts/DriverContext';
 import { db } from '@/lib/db/dexie';
@@ -21,7 +21,23 @@ import {
 } from '@/lib/driver/expensePresets';
 
 export default function AddExpensePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-canvas dark:bg-zinc-950 p-4 text-sm text-ink-soft">
+          Loading...
+        </div>
+      }
+    >
+      <AddExpenseContent />
+    </Suspense>
+  );
+}
+
+function AddExpenseContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const tripFromRide = searchParams.get('trip')?.trim() ?? '';
   const toast = useToast();
   const { driverId, vehicleId: driverVehicleId } = useDriver();
 
@@ -33,7 +49,7 @@ export default function AddExpensePage() {
   const [category, setCategory] = useState('Fuel');
   const [allocation, setAllocation] = useState<'Current Vehicle' | 'Driver' | 'Other / Company'>('Current Vehicle');
   const [paymentSource, setPaymentSource] = useState<'Cash' | 'Own Money' | 'Company Card'>('Cash');
-  const [description, setDescription] = useState('');
+  const [description, setDescription] = useState(() => tripFromRide);
   const [date, setDate] = useState(todayRiyadh);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
@@ -131,6 +147,13 @@ export default function AddExpensePage() {
 
       <main className="flex-1 p-4 pb-28">
         <form onSubmit={handleSubmit} className="space-y-4">
+          {tripFromRide && (
+            <div className="flex items-center gap-2 rounded-xl border border-navy/20 bg-navy/5 px-3.5 py-2.5 text-xs font-semibold text-navy dark:text-gold">
+              <MapPin className="h-4 w-4 shrink-0" />
+              Adding expense for trip: <span className="font-bold">{tripFromRide}</span>
+            </div>
+          )}
+
           {/* 1. Amount */}
           <section className="bg-surface dark:bg-zinc-900 rounded-2xl p-4 border border-line space-y-2">
             <Label htmlFor="expense-amount" className="text-sm font-semibold text-ink">

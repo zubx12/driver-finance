@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
   const admin = getServiceAdmin();
   const [vehRes, drvRes, compRes] = await Promise.all([
     admin.from('vehicles').select('make, model, plate_number').eq('id', vehicleId).single(),
-    admin.from('drivers').select('id, name, username').eq('vehicle_id', vehicleId).maybeSingle(),
+    admin.from('drivers').select('id, name, username').is('deleted_at', null).eq('vehicle_id', vehicleId).maybeSingle(),
     admin
       .from('driver_compensation')
       .select('compensation_type, commission_percentage, fixed_salary_amount, bonus_rate')

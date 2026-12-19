@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   AlertCircle,
   Banknote,
@@ -11,10 +12,12 @@ import {
   Receipt,
   Scale,
   Settings,
+  Trash2,
 } from 'lucide-react';
 import { AssignmentHistory } from '@/components/admin/AssignmentHistory';
 import { DailyBookingsTable } from '@/components/admin/DailyBookingsTable';
 import { DateRangePicker } from '@/components/admin/DateRangePicker';
+import { DeleteEntityModal } from '@/components/admin/DeleteEntityModal';
 import { LedgerPrintFooter, LedgerPrintHeader } from '@/components/admin/LedgerPrintHeader';
 import { VoucherPrintSheet } from '@/components/admin/VoucherPrintSheet';
 import { AdminAddExpenseModal } from '@/components/admin/AdminAddExpenseModal';
@@ -105,6 +108,8 @@ export function VehicleDetailClient({
   );
   const [assigningDriver, setAssigningDriver] = useState(false);
   const [historyTick, setHistoryTick] = useState(0);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const router = useRouter();
   const toast = useToast();
 
   const driverLoadedRef = useRef(initialRecords !== undefined);
@@ -318,6 +323,19 @@ export function VehicleDetailClient({
               Pay Setup
             </Button>
           </Link>
+          {vehicle && (
+            <Button
+              type="button"
+              variant="outline"
+              aria-label="Delete vehicle"
+              title="Delete vehicle (all dues clear required)"
+              onClick={() => setDeleteOpen(true)}
+              className="h-9 gap-1.5 rounded-lg border-danger/40 text-xs font-semibold text-danger hover:bg-red-50 hover:text-danger dark:hover:bg-red-950/30"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Delete
+            </Button>
+          )}
         </div>
       </header>
 
@@ -504,6 +522,17 @@ export function VehicleDetailClient({
         <AssignmentHistory key={`vhist-${vehicleId}-${historyTick}`} vehicleId={vehicleId} />
       </div>
       <ReceiptModal path={receiptPath} onClose={() => setReceiptPath(null)} />
+      {vehicle && (
+        <DeleteEntityModal
+          type="vehicle"
+          entityId={vehicleId}
+          entityName={`${vehicle.make} ${vehicle.model} (${vehicle.plate_number})`}
+          confirmMatch={vehicle.plate_number}
+          open={deleteOpen}
+          onOpenChange={setDeleteOpen}
+          onDeleted={() => router.push('/admin/vehicles')}
+        />
+      )}
     </div>
   );
 }

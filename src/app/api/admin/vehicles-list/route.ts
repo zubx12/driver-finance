@@ -9,6 +9,7 @@ export async function GET() {
   const { data, error } = await admin
     .from('vehicles')
     .select('id, make, model, plate_number')
+    .is('deleted_at', null)
     .eq('status', 'Active')
     .order('make');
   if (error) return NextResponse.json({ message: error.message }, { status: 500 });

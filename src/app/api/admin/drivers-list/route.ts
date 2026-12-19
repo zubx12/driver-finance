@@ -9,6 +9,7 @@ export async function GET() {
   const { data, error } = await admin
     .from('drivers')
     .select('id, name, username, vehicle_id')
+    .is('deleted_at', null)
     .eq('status', 'Active')
     .order('name');
 

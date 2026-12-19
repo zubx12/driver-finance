@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
-import { Car, FileText, Plus, Search, Settings, X, RefreshCw } from 'lucide-react';
+import { Car, FileText, Plus, Search, Settings, X, RefreshCw, Trash2 } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -20,6 +20,7 @@ import { formatSar } from '@/lib/format';
 import { useToast } from '@/components/ui/ToastProvider';
 import { readApiError } from '@/lib/http/apiError';
 import { FleetPaginationBar } from '@/components/admin/FleetPaginationBar';
+import { DeleteEntityModal } from '@/components/admin/DeleteEntityModal';
 import type { VehiclesPageResult } from '@/lib/admin/fleetQueries';
 
 type VehicleFilter = 'all' | 'Active' | 'Unassigned' | 'Inactive';
@@ -76,6 +77,11 @@ export function VehiclesClient({ initialData }: { initialData: VehiclesPageResul
   const [model, setModel] = useState('');
   const [year, setYear] = useState('');
   const [plateNumber, setPlateNumber] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: string;
+    name: string;
+    plate: string;
+  } | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -516,6 +522,23 @@ export function VehiclesClient({ initialData }: { initialData: VehiclesPageResul
                               Setup
                             </Button>
                           </Link>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Delete ${v.plate_number}`}
+                            title="Delete vehicle (all dues clear required)"
+                            onClick={() =>
+                              setDeleteTarget({
+                                id: v.id,
+                                name: `${v.make} ${v.model} (${v.plate_number})`,
+                                plate: v.plate_number,
+                              })
+                            }
+                            className="h-8 w-8 text-zinc-400 hover:text-danger hover:bg-red-50 dark:hover:bg-red-950/30"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
                         </div>
                       </td>
                     </tr>
@@ -539,6 +562,23 @@ export function VehiclesClient({ initialData }: { initialData: VehiclesPageResul
           />
         </CardContent>
       </Card>
+
+      {deleteTarget && (
+        <DeleteEntityModal
+          type="vehicle"
+          entityId={deleteTarget.id}
+          entityName={deleteTarget.name}
+          confirmMatch={deleteTarget.plate}
+          open={Boolean(deleteTarget)}
+          onOpenChange={(next) => {
+            if (!next) setDeleteTarget(null);
+          }}
+          onDeleted={() => {
+            vehiclesCache.clear();
+            setReloadTick((t) => t + 1);
+          }}
+        />
+      )}
     </div>
   );
 }

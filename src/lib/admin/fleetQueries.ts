@@ -110,12 +110,14 @@ export async function fetchDriversPage(opts: {
     .select(
       'id, driver_code, name, username, status, vehicle_id, vehicles(make, model, plate_number)',
       { count: 'exact' }
-    );
+    )
+    .is('deleted_at', null);
 
   if (search) {
     const { data: matchingVehicles } = await admin
       .from('vehicles')
       .select('id')
+      .is('deleted_at', null)
       .or(`plate_number.ilike.%${search}%,make.ilike.%${search}%,model.ilike.%${search}%`)
       .limit(100);
 
@@ -176,12 +178,14 @@ export async function fetchVehiclesList(opts: {
       'id, make, model, year, plate_number, status, drivers(id, name, username), driver_compensation(compensation_type, commission_percentage, fixed_salary_amount)',
       isPaginated ? { count: 'exact' } : undefined
     )
+    .is('deleted_at', null)
     .is('driver_compensation.effective_to', null);
 
   if (search) {
     const { data: matchingDrivers } = await admin
       .from('drivers')
       .select('vehicle_id')
+      .is('deleted_at', null)
       .not('vehicle_id', 'is', null)
       .or(`name.ilike.%${search}%,username.ilike.%${search}%,driver_code.ilike.%${search}%`)
       .limit(100);
@@ -200,6 +204,7 @@ export async function fetchVehiclesList(opts: {
     const { data: assignedDrivers } = await admin
       .from('drivers')
       .select('vehicle_id')
+      .is('deleted_at', null)
       .not('vehicle_id', 'is', null);
     const assignedIds = Array.from(
       new Set((assignedDrivers ?? []).map((d) => d.vehicle_id).filter((v): v is string => Boolean(v)))
