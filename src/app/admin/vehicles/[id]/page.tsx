@@ -20,6 +20,7 @@ import { LedgerPrintFooter, LedgerPrintHeader } from '@/components/admin/LedgerP
 import { VoucherPrintSheet } from '@/components/admin/VoucherPrintSheet';
 import { AdminAddExpenseModal } from '@/components/admin/AdminAddExpenseModal';
 import { LedgerActionsMenu } from '@/components/admin/LedgerActionsMenu';
+import { ReceiptModal } from '@/components/admin/ReceiptModal';
 import {
   SearchableDriverPicker,
   type DriverPickerValue,
@@ -29,7 +30,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { createClient } from '@/lib/supabase/client';
 import { useToast } from '@/components/ui/ToastProvider';
 import { readApiError } from '@/lib/http/apiError';
-import { getReceiptSignedUrl } from '@/lib/data/expenses';
 import {
   fetchVehicleRangeRecords,
   vehicleRangeCsv,
@@ -162,13 +162,10 @@ export default function VehicleDetailPage() {
     return () => { active = false; };
   }, [vehicleId, range.start, range.end, reloadTick]);
 
-  const openReceipt = async (path: string) => {
+  const [receiptPath, setReceiptPath] = useState<string | null>(null);
+  const openReceipt = (path: string) => {
     setActionError(null);
-    try {
-      window.open(await getReceiptSignedUrl(path, 300), '_blank', 'noopener');
-    } catch (e) {
-      setActionError(e instanceof Error ? e.message : 'The receipt could not be opened.');
-    }
+    setReceiptPath(path);
   };
 
   const exportCsv = () => {
@@ -453,6 +450,7 @@ export default function VehicleDetailPage() {
       <div className="print:hidden">
         <AssignmentHistory key={`vhist-${vehicleId}-${historyTick}`} vehicleId={vehicleId} />
       </div>
+      <ReceiptModal path={receiptPath} onClose={() => setReceiptPath(null)} />
     </div>
   );
 }

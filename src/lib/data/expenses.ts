@@ -84,15 +84,22 @@ export async function uploadReceiptFromBase64(
   return uploadReceipt(driverId, date, file);
 }
 
+export function normalizeReceiptPath(rawPath: string): string {
+  return rawPath.trim().replace(/^\/+/, '').replace(/^receipts\//, '');
+}
+
 /**
  * Get a short-lived signed URL for displaying a receipt image.
  * Never expose the storage path directly in the UI — always use signed URLs.
  */
 export async function getReceiptSignedUrl(path: string, expiresInSeconds = 3600): Promise<string> {
+  const clean = normalizeReceiptPath(path);
+  if (/^https?:\/\//i.test(clean)) return clean;
+
   const supabase = createClient();
   const { data, error } = await supabase.storage
     .from('receipts')
-    .createSignedUrl(path, expiresInSeconds);
+    .createSignedUrl(clean, expiresInSeconds);
 
   if (error) throw new Error(`getReceiptSignedUrl: ${error.message}`);
   return data.signedUrl;

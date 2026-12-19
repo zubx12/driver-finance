@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Search, Edit, Receipt, Car, ImageIcon, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { createClient } from '@/lib/supabase/client';
-import { Drawer, DrawerClose, DrawerContent, DrawerFooter, DrawerHeader, DrawerTitle, DrawerTrigger } from '@/components/ui/drawer';
+import { ReceiptModal } from '@/components/admin/ReceiptModal';
 import { formatSar } from '@/lib/format';
 
 type TrxType = 'All' | 'Ride' | 'Expense';
@@ -25,6 +25,7 @@ export default function AdminTransactionsPage() {
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
+  const [receiptPath, setReceiptPath] = useState<string | null>(null);
 
   // Debounce search input
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -167,24 +168,15 @@ export default function AdminTransactionsPage() {
                         <div className="text-xs text-zinc-500 flex items-center gap-2">
                           {trx.vehiclePlate} &middot; {trx.detail}
                           {trx.receipt_image_url && !trx.receipt_image_url.endsWith('/admin-entry') && (
-                            <Drawer>
-                              <DrawerTrigger>
-                                <Button variant="outline" size="sm" className="h-6 px-2 text-[10px] gap-1"><ImageIcon className="h-3 w-3" />Receipt</Button>
-                              </DrawerTrigger>
-                              <DrawerContent className="max-h-[90vh]">
-                                <DrawerHeader>
-                                  <DrawerTitle>Receipt Image</DrawerTitle>
-                                </DrawerHeader>
-                                <div className="p-4 overflow-auto flex justify-center">
-                                  <img src={trx.receipt_image_url} alt="Receipt" className="max-w-full h-auto object-contain rounded-md border" style={{ maxHeight: '60vh' }} />
-                                </div>
-                                <DrawerFooter>
-                                  <DrawerClose>
-                                    <Button variant="outline">Close</Button>
-                                  </DrawerClose>
-                                </DrawerFooter>
-                              </DrawerContent>
-                            </Drawer>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setReceiptPath(trx.receipt_image_url!)}
+                              className="h-6 px-2 text-[10px] gap-1"
+                            >
+                              <ImageIcon className="h-3 w-3" />Receipt
+                            </Button>
                           )}
                         </div>
                       </td>
@@ -218,6 +210,7 @@ export default function AdminTransactionsPage() {
           )}
         </CardContent>
       </Card>
+      <ReceiptModal path={receiptPath} onClose={() => setReceiptPath(null)} />
     </div>
   );
 }

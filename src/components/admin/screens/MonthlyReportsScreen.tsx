@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AlertCircle, Download, Printer } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { getReceiptSignedUrl } from '@/lib/data/expenses';
+import { ReceiptModal } from '@/components/admin/ReceiptModal';
 import { currentMonth, previousMonth } from '@/lib/data/settlements';
 import {
   driverStatementCsv, fetchDriverStatement, fetchVehicleMonthReport, vehicleReportCsv,
@@ -100,12 +100,9 @@ function ReportsPage() {
     }
   };
 
-  const openReceipt = async (path: string) => {
-    try {
-      window.open(await getReceiptSignedUrl(path, 300), '_blank', 'noopener');
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not open the receipt.');
-    }
+  const [receiptPath, setReceiptPath] = useState<string | null>(null);
+  const openReceipt = (path: string) => {
+    setReceiptPath(path);
   };
 
   return (
@@ -169,6 +166,7 @@ function ReportsPage() {
           <DriverStatementView st={statement} driverName={driverName} who="office" />
         </div>
       ) : null}
+      <ReceiptModal path={receiptPath} onClose={() => setReceiptPath(null)} />
     </div>
   );
 }

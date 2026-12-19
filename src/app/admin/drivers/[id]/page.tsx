@@ -18,13 +18,13 @@ import { LedgerPrintFooter, LedgerPrintHeader } from '@/components/admin/LedgerP
 import { VoucherPrintSheet } from '@/components/admin/VoucherPrintSheet';
 import { AdminAddExpenseModal } from '@/components/admin/AdminAddExpenseModal';
 import { LedgerActionsMenu } from '@/components/admin/LedgerActionsMenu';
+import { ReceiptModal } from '@/components/admin/ReceiptModal';
 import { DriverCashVouchers } from '@/components/admin/DriverCashVouchers';
 import { DriverRecordHandoverModal } from '@/components/admin/DriverRecordHandoverModal';
 import { DriverSettlementsPay } from '@/components/admin/DriverSettlementsPay';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { riyadhToday, monthOf, type DateRange } from '@/lib/dates';
-import { getReceiptSignedUrl } from '@/lib/data/expenses';
 import {
   driverRangeCsv,
   fetchDriverLiveBalance,
@@ -330,13 +330,10 @@ export default function DriverDetailPage() {
   );
   const outstandingTotal = outstandingRides.reduce((s, r) => s + Number(r.amount), 0);
 
-  const openReceipt = async (path: string) => {
+  const [receiptPath, setReceiptPath] = useState<string | null>(null);
+  const openReceipt = (path: string) => {
     setActionError(null);
-    try {
-      window.open(await getReceiptSignedUrl(path, 300), '_blank', 'noopener');
-    } catch (e) {
-      setActionError(e instanceof Error ? e.message : 'The receipt could not be opened.');
-    }
+    setReceiptPath(path);
   };
 
   if (loading) {
@@ -733,6 +730,7 @@ export default function DriverDetailPage() {
           }}
         />
       )}
+      <ReceiptModal path={receiptPath} onClose={() => setReceiptPath(null)} />
     </div>
   );
 }

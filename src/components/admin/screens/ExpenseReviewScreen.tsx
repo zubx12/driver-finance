@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { AlertCircle, CheckCircle2, Building2, Car, Undo2, Image as ImageIcon } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { refreshAdminCounts } from '@/lib/data/adminCounts';
-import { getReceiptSignedUrl } from '@/lib/data/expenses';
+import { ReceiptModal } from '@/components/admin/ReceiptModal';
 import { formatAmount } from '@/lib/format';
 
 // Driver and company expenses never reduce a vehicle's payout on their own
@@ -107,12 +107,9 @@ export default function ExpenseReviewPage() {
     applyResult(await fetchExpenses(filter));
   };
 
-  const openReceipt = async (path: string) => {
-    try {
-      window.open(await getReceiptSignedUrl(path, 300), '_blank', 'noopener');
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not open the receipt.');
-    }
+  const [receiptPath, setReceiptPath] = useState<string | null>(null);
+  const openReceipt = (path: string) => {
+    setReceiptPath(path);
   };
 
   const shownTotal = rows.reduce((s, r) => s + Number(r.amount), 0);
@@ -222,6 +219,7 @@ export default function ExpenseReviewPage() {
           </div>
         </>
       )}
+      <ReceiptModal path={receiptPath} onClose={() => setReceiptPath(null)} />
     </div>
   );
 }
