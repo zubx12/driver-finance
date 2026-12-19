@@ -11,11 +11,15 @@ interface BeforeInstallPromptEvent extends Event {
 
 const subscribeStandalone = (cb: () => void) => {
   if (typeof window === 'undefined') return () => {};
-  const mq = window.matchMedia('(display-mode: standalone)');
-  mq.addEventListener('change', cb);
+  const mqs = [
+    window.matchMedia('(display-mode: standalone)'),
+    window.matchMedia('(display-mode: minimal-ui)'),
+    window.matchMedia('(display-mode: fullscreen)'),
+  ];
+  for (const mq of mqs) mq.addEventListener('change', cb);
   window.addEventListener('appinstalled', cb);
   return () => {
-    mq.removeEventListener('change', cb);
+    for (const mq of mqs) mq.removeEventListener('change', cb);
     window.removeEventListener('appinstalled', cb);
   };
 };
@@ -25,19 +29,38 @@ const getStandaloneSnapshot = () => {
   const nav = window.navigator as Navigator & { standalone?: boolean };
   return (
     window.matchMedia('(display-mode: standalone)').matches ||
-    Boolean(nav.standalone)
+    window.matchMedia('(display-mode: minimal-ui)').matches ||
+    window.matchMedia('(display-mode: fullscreen)').matches ||
+    Boolean(nav.standalone) ||
+    document.referrer.startsWith('android-app://')
   );
 };
 
 export function InstallAppButton({ variant = 'card' }: { variant?: 'card' | 'compact' }) {
   const toast = useToast();
-  const isInstalled = useSyncExternalStore(subscribeStandalone, getStandaloneSnapshot, () => false);
+  const isStandalone = useSyncExternalStore(subscribeStandalone, getStandaloneSnapshot, () => false);
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [relatedInstalled, setRelatedInstalled] = useState(false);
   const [justInstalled, setJustInstalled] = useState(false);
   const [showSteps, setShowSteps] = useState(false);
   const [platformHint, setPlatformHint] = useState<'ios' | 'android'>('android');
 
   useEffect(() => {
+    // Also detect already-installed WebAPKs when opened in a regular Chrome browser tab.
+    const nav = window.navigator as Navigator & {
+      getInstalledRelatedApps?: () => Promise<unknown[]>;
+    };
+    if (typeof nav.getInstalledRelatedApps === 'function') {
+      nav
+        .getInstalledRelatedApps()
+        .then((apps) => {
+          if (Array.isArray(apps) && apps.length > 0) {
+            setRelatedInstalled(true);
+          }
+        })
+        .catch(() => {});
+    }
+
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
       setDeferredPrompt(e as BeforeInstallPromptEvent);
@@ -56,7 +79,7 @@ export function InstallAppButton({ variant = 'card' }: { variant?: 'card' | 'com
     };
   }, [toast]);
 
-  if (isInstalled || justInstalled) {
+  if (isStandalone || relatedInstalled || justInstalled) {
     return null;
   }
 
@@ -68,7 +91,7 @@ export function InstallAppButton({ variant = 'card' }: { variant?: 'card' | 'com
         if (choice.outcome === 'accepted') {
           setDeferredPrompt(null);
           setJustInstalled(true);
-          toast.success('Installing App…', 'Driver Finance icon is being added to your phone.');
+          toast.success('Downloading App…', 'Driver Finance icon is being added to your phone.');
         }
       } catch {
         setShowSteps(true);
@@ -85,7 +108,7 @@ export function InstallAppButton({ variant = 'card' }: { variant?: 'card' | 'com
     <div
       className={
         variant === 'card'
-          ? 'rounded-2xl border border-navy/20 bg-navy/5 dark:border-gold/30 dark:bg-gold/10 p-3.5 space-y-2.5'
+          ? 'rounded-2xl border border-navy/25 bg-navy/5 dark:border-gold/30 dark:bg-gold/10 p-3.5 space-y-2.5'
           : 'space-y-2'
       }
     >
@@ -105,23 +128,23 @@ export function InstallAppButton({ variant = 'card' }: { variant?: 'card' | 'com
                 <Smartphone className="h-5 w-5" />
               </div>
               <div className="min-w-0">
-                <p className="text-sm font-bold text-ink">Install Driver App</p>
+                <p className="text-sm font-bold text-ink">Download Driver App</p>
                 <p className="text-xs text-ink-soft">
                   {deferredPrompt
-                    ? 'Tap to add icon to your phone home screen'
-                    : 'Open faster like a normal app & work offline'}
+                    ? 'Tap to install app icon on your phone'
+                    : 'Install on home screen for 1-tap & offline use'}
                 </p>
               </div>
             </div>
             <span className="inline-flex items-center gap-1.5 rounded-xl bg-navy px-3 py-2 text-xs font-bold text-white shrink-0">
               <Download className="h-3.5 w-3.5 text-gold" />
-              Install
+              Download
             </span>
           </>
         ) : (
           <>
             <Download className="h-4 w-4" />
-            <span>Install Driver App on Phone</span>
+            <span>Download Driver App</span>
           </>
         )}
       </button>

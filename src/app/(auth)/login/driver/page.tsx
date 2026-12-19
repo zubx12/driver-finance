@@ -154,8 +154,11 @@ export default function DriverLoginPage() {
         </button>
       </form>
 
-      <div className="mt-8 pt-6 border-t border-line space-y-4">
-        <InstallAppButton variant="compact" />
+      <div className="mt-5">
+        <InstallAppButton variant="card" />
+      </div>
+
+      <div className="mt-6 pt-5 border-t border-line space-y-4">
         <Link
           href="/login"
           className="w-full h-12 rounded-lg border border-line bg-canvas text-ink-soft font-medium text-sm flex items-center justify-center gap-2.5 hover:text-navy hover:border-navy/30"
