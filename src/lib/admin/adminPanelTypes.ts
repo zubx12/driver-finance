@@ -186,3 +186,41 @@ export interface ReportsOptionsData {
   vehicles: ReportSelectOption[];
   drivers: ReportSelectOption[];
 }
+
+export interface DriverDetailProfile {
+  driver: {
+    id: string;
+    driver_code: string;
+    name: string;
+    username: string | null;
+    phone: string | null;
+    iqama_number: string | null;
+    iqama_expiry: string | null;
+    agreement_notes: string | null;
+    agreement_version: number | null;
+    agreement_accepted_at: string | null;
+    agreement_accepted_version: number | null;
+    status: string;
+    vehicle_id: string | null;
+    created_at: string | null;
+    last_activity: string | null;
+  };
+  vehicle: {
+    id: string;
+    make: string;
+    model: string;
+    plate_number: string;
+    year: number | null;
+    since: string | null;
+  } | null;
+  driverCompensation: {
+    compensation_type: 'commission' | 'fixed_salary';
+    commission_percentage: number | null;
+    fixed_salary_amount: number | null;
+    bonus_rate: number | null;
+    effective_from: string;
+    effective_to: string | null;
+  } | null;
+  balance: { carried_forward: number; period_start: string } | null;
+}
+

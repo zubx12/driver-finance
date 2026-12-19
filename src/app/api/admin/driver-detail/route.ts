@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isAdminRequest } from '@/lib/admin/fleetQueries';
+import { fetchDriverDetailBootstrap } from '@/lib/admin/adminPanelQueries';
 import { createClient as createServerSupabase } from '@/lib/supabase/server';
 
 export async function GET(request: NextRequest) {
@@ -23,18 +24,15 @@ export async function GET(request: NextRequest) {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || !start || !end) {
       return NextResponse.json({ message: 'month, start, and end are required' }, { status: 400 });
     }
-    const [profileRes, liveRes, rangeRes] = await Promise.all([
-      supabase.rpc('get_driver_profile', { p_driver_id: driverId, p_month: `${month}-01` }),
-      supabase.rpc('get_driver_live_balance', { p_driver_id: driverId }),
-      supabase.rpc('get_driver_range_records', { p_driver_id: driverId, p_start: start, p_end: end }),
-    ]);
-    if (profileRes.error) return NextResponse.json({ message: profileRes.error.message }, { status: 500 });
-    if (rangeRes.error) return NextResponse.json({ message: rangeRes.error.message }, { status: 500 });
-    return NextResponse.json({
-      profile: profileRes.data,
-      liveBalance: liveRes.error ? null : liveRes.data,
-      rangeRecords: rangeRes.data,
-    });
+    try {
+      const boot = await fetchDriverDetailBootstrap({ driverId, month, start, end });
+      return NextResponse.json(boot);
+    } catch (err) {
+      return NextResponse.json(
+        { message: err instanceof Error ? err.message : 'Driver could not be loaded.' },
+        { status: 500 }
+      );
+    }
   }
 
   if (action === 'live-balance') {

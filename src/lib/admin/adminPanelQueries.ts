@@ -13,6 +13,7 @@ import type {
   DailyEntriesPageResult,
   DailyTransactionItem,
   DailyTrxType,
+  DriverDetailProfile,
   ExpenseReviewFilter,
   ExpenseReviewPageResult,
   ExpenseReviewRow,
@@ -681,5 +682,185 @@ export async function fetchRealtimeBootstrap() {
     pendingCorrectionCount: corrCountRes.count ?? 0,
     alerts: Array.isArray(alertsRes.data) ? alertsRes.data : [],
     counts: countsRes.error ? null : countsRes.data,
+  };
+}
+
+export async function fetchDriverDetailBootstrap(opts: {
+  driverId: string;
+  month: string;
+  start: string;
+  end: string;
+}): Promise<{
+  profile: DriverDetailProfile;
+  liveBalance: unknown;
+  rangeRecords: unknown;
+}> {
+  const admin = getServiceAdmin();
+  const supabase = await createServerSupabase();
+  const { start: mStart, end: mEnd } = monthOf(`${opts.month}-01`);
+
+  const [
+    driverRes,
+    lastRideRes,
+    lastExpRes,
+    lastHandRes,
+    balanceRes,
+    liveRes,
+    rangeRes,
+  ] = await Promise.all([
+    admin
+      .from('drivers')
+      .select(
+        'id, driver_code, name, username, phone, iqama_number, iqama_expiry, agreement_notes, agreement_version, agreement_accepted_at, agreement_accepted_version, status, vehicle_id, created_at'
+      )
+      .eq('id', opts.driverId)
+      .single(),
+    admin
+      .from('rides')
+      .select('created_at')
+      .eq('driver_id', opts.driverId)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    admin
+      .from('expenses')
+      .select('created_at')
+      .eq('driver_id', opts.driverId)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    admin
+      .from('cash_handovers')
+      .select('created_at')
+      .eq('driver_id', opts.driverId)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    admin
+      .from('driver_settlements')
+      .select('carried_forward, period_start')
+      .eq('driver_id', opts.driverId)
+      .order('period_start', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase.rpc('get_driver_live_balance', { p_driver_id: opts.driverId }),
+    supabase.rpc('get_driver_range_records', {
+      p_driver_id: opts.driverId,
+      p_start: opts.start,
+      p_end: opts.end,
+    }),
+  ]);
+
+  if (driverRes.error || !driverRes.data) {
+    throw new Error(driverRes.error?.message ?? 'Driver not found');
+  }
+  if (rangeRes.error) {
+    throw new Error(rangeRes.error.message);
+  }
+
+  const d = driverRes.data;
+  const [vehRes, assignRes, compRes] = d.vehicle_id
+    ? await Promise.all([
+        admin
+          .from('vehicles')
+          .select('id, make, model, plate_number, year')
+          .eq('id', d.vehicle_id)
+          .maybeSingle(),
+        admin
+          .from('driver_vehicle_assignments')
+          .select('assigned_from')
+          .eq('driver_id', d.id)
+          .eq('vehicle_id', d.vehicle_id)
+          .is('assigned_to', null)
+          .order('assigned_from', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        admin
+          .from('driver_compensation')
+          .select(
+            'compensation_type, commission_percentage, fixed_salary_amount, bonus_rate, effective_from, effective_to'
+          )
+          .eq('driver_id', d.id)
+          .eq('vehicle_id', d.vehicle_id)
+          .lte('effective_from', mEnd)
+          .or(`effective_to.is.null,effective_to.gt.${mStart}`)
+          .order('effective_from', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+      ])
+    : [{ data: null }, { data: null }, { data: null }];
+
+  const activityTimes = [
+    lastRideRes.data?.created_at,
+    lastExpRes.data?.created_at,
+    lastHandRes.data?.created_at,
+  ].filter((t): t is string => Boolean(t));
+  activityTimes.sort((a, b) => b.localeCompare(a));
+
+  const profile: DriverDetailProfile = {
+    driver: {
+      ...d,
+      last_activity: activityTimes[0] ?? null,
+    },
+    vehicle: vehRes.data
+      ? {
+          id: vehRes.data.id,
+          make: vehRes.data.make,
+          model: vehRes.data.model,
+          plate_number: vehRes.data.plate_number,
+          year: vehRes.data.year ?? null,
+          since: assignRes.data?.assigned_from ?? null,
+        }
+      : null,
+    driverCompensation:
+      (compRes.data as DriverDetailProfile['driverCompensation']) ?? null,
+    balance: balanceRes.data
+      ? {
+          carried_forward: Number(balanceRes.data.carried_forward),
+          period_start: balanceRes.data.period_start,
+        }
+      : null,
+  };
+
+  return {
+    profile,
+    liveBalance: liveRes.error ? null : liveRes.data,
+    rangeRecords: rangeRes.data,
+  };
+}
+
+export async function fetchVehicleDetailBootstrap(opts: {
+  vehicleId: string;
+  start: string;
+  end: string;
+}): Promise<{
+  records: unknown;
+  assignedDriver: { id: string; name: string; username: string | null } | null;
+}> {
+  const admin = getServiceAdmin();
+  const supabase = await createServerSupabase();
+
+  const [rangeRes, driverRes] = await Promise.all([
+    supabase.rpc('get_vehicle_range_records', {
+      p_vehicle_id: opts.vehicleId,
+      p_start: opts.start,
+      p_end: opts.end,
+    }),
+    admin
+      .from('drivers')
+      .select('id, name, username')
+      .eq('vehicle_id', opts.vehicleId)
+      .maybeSingle(),
+  ]);
+
+  if (rangeRes.error) {
+    throw new Error(rangeRes.error.message);
+  }
+
+  return {
+    records: rangeRes.data,
+    assignedDriver: driverRes.error
+      ? null
+      : (driverRes.data as { id: string; name: string; username: string | null } | null) ?? null,
   };
 }
