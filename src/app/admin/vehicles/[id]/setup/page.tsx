@@ -4,7 +4,6 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { ChevronLeft, UserPlus, Car, CheckCircle2, Percent } from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
 import { useToast } from '@/components/ui/ToastProvider';
 import { readApiError } from '@/lib/http/apiError';
 import {
@@ -33,39 +32,30 @@ export default function VehicleSetupPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const supabase = createClient();
-    supabase
-      .from('vehicles')
-      .select('make,model,plate_number')
-      .eq('id', vehicleId)
-      .single()
-      .then(({ data }) => {
-        if (data) setVehicle(data);
-      });
-
-    supabase
-      .from('drivers')
-      .select('id, name, username')
-      .eq('vehicle_id', vehicleId)
-      .maybeSingle()
-      .then(({ data }) => {
-        setAssignedDriver(data ? (data as DriverPickerValue) : null);
-      });
-
-    supabase
-      .from('driver_compensation')
-      .select('compensation_type, commission_percentage, fixed_salary_amount, bonus_rate')
-      .eq('vehicle_id', vehicleId)
-      .is('effective_to', null)
-      .maybeSingle()
-      .then(({ data: comp }) => {
+    if (!vehicleId) return;
+    const controller = new AbortController();
+    fetch(`/api/admin/vehicle-setup?vehicleId=${encodeURIComponent(vehicleId)}`, {
+      signal: controller.signal,
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data) return;
+        if (data.vehicle) setVehicle(data.vehicle);
+        setAssignedDriver(data.assignedDriver ?? null);
+        const comp = data.compensation;
         if (comp) {
           setDriverPayType(comp.compensation_type as 'commission' | 'fixed_salary');
-          if (comp.commission_percentage != null) setDriverCommission(String(comp.commission_percentage));
-          if (comp.fixed_salary_amount != null) setDriverSalary(String(comp.fixed_salary_amount));
+          if (comp.commission_percentage != null) {
+            setDriverCommission(String(comp.commission_percentage));
+          }
+          if (comp.fixed_salary_amount != null) {
+            setDriverSalary(String(comp.fixed_salary_amount));
+          }
           if (comp.bonus_rate != null) setDriverBonus(String(comp.bonus_rate));
         }
-      });
+      })
+      .catch(() => {});
+    return () => controller.abort();
   }, [vehicleId]);
 
   const handleAssignDriver = async (driver: DriverPickerValue | null) => {

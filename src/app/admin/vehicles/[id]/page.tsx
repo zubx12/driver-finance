@@ -1,6 +1,6 @@
 ﻿'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -27,7 +27,6 @@ import {
 } from '@/components/admin/SearchableDriverPicker';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { createClient } from '@/lib/supabase/client';
 import { useToast } from '@/components/ui/ToastProvider';
 import { readApiError } from '@/lib/http/apiError';
 import {
@@ -75,21 +74,7 @@ export default function VehicleDetailPage() {
   const [historyTick, setHistoryTick] = useState(0);
   const toast = useToast();
 
-  useEffect(() => {
-    if (!vehicleId) return;
-    let active = true;
-    createClient()
-      .from('drivers')
-      .select('id, name, username')
-      .eq('vehicle_id', vehicleId)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (active) setAssignedDriver(data ? (data as DriverPickerValue) : null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [vehicleId]);
+  const driverLoadedRef = useRef(false);
 
   const handleAssignDriver = async (driver: DriverPickerValue | null) => {
     const prev = assignedDriver;
@@ -145,20 +130,51 @@ export default function VehicleDetailPage() {
     if (!vehicleId) return;
     let active = true;
     const key = `${vehicleId}:${range.start}:${range.end}:${reloadTick}`;
-    fetchVehicleRangeRecords(vehicleId, range.start, range.end)
-      .then((res) => {
-        if (!active) return;
-        setRangeState({ key, vehicle: res.vehicle, records: res, error: null });
-      })
-      .catch((e) => {
-        if (!active) return;
-        setRangeState((prev) => ({
-          key,
-          vehicle: prev.vehicle,
-          records: null,
-          error: e instanceof Error ? e.message : 'Vehicle records could not be loaded.',
-        }));
+    const needDriver = !driverLoadedRef.current;
+    if (needDriver) {
+      const qs = new URLSearchParams({
+        vehicleId,
+        start: range.start,
+        end: range.end,
+        includeDriver: '1',
       });
+      fetch(`/api/admin/vehicle-detail?${qs.toString()}`)
+        .then(async (res) => {
+          const body = await res.json();
+          if (!res.ok) throw new Error(body?.message ?? 'Vehicle records could not be loaded.');
+          return body as { records: VehicleRangeRecords; assignedDriver: DriverPickerValue | null };
+        })
+        .then((res) => {
+          if (!active) return;
+          driverLoadedRef.current = true;
+          setAssignedDriver(res.assignedDriver);
+          setRangeState({ key, vehicle: res.records.vehicle, records: res.records, error: null });
+        })
+        .catch((e) => {
+          if (!active) return;
+          setRangeState((prev) => ({
+            key,
+            vehicle: prev.vehicle,
+            records: null,
+            error: e instanceof Error ? e.message : 'Vehicle records could not be loaded.',
+          }));
+        });
+    } else {
+      fetchVehicleRangeRecords(vehicleId, range.start, range.end, reloadTick > 0)
+        .then((res) => {
+          if (!active) return;
+          setRangeState({ key, vehicle: res.vehicle, records: res, error: null });
+        })
+        .catch((e) => {
+          if (!active) return;
+          setRangeState((prev) => ({
+            key,
+            vehicle: prev.vehicle,
+            records: null,
+            error: e instanceof Error ? e.message : 'Vehicle records could not be loaded.',
+          }));
+        });
+    }
     return () => { active = false; };
   }, [vehicleId, range.start, range.end, reloadTick]);
 

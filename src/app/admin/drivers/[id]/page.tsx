@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -29,13 +29,15 @@ import {
   driverRangeCsv,
   fetchDriverLiveBalance,
   fetchDriverRangeRecords,
+  invalidateRangeReportsCache,
+  seedDriverLiveBalanceCache,
+  seedDriverRangeCache,
   vouchersRangeCsv,
   type DriverLiveBalance,
   type DriverRangeRecords,
 } from '@/lib/data/rangeReports';
 import { downloadCsv } from '@/lib/csv';
 import { formatAmount, formatSar } from '@/lib/format';
-import { createClient } from '@/lib/supabase/client';
 
 const WORKSPACE_TABS = ['overview', 'cash', 'profile'] as const;
 type WorkspaceTab = (typeof WORKSPACE_TABS)[number];
@@ -92,12 +94,11 @@ interface DriverProfileData {
 }
 
 async function fetchDriverProfile(id: string, month: string): Promise<DriverProfileData> {
-  const { data, error } = await createClient().rpc('get_driver_profile', {
-    p_driver_id: id,
-    p_month: `${month}-01`,
-  });
-  if (error) throw new Error(error.message);
-  return data as DriverProfileData;
+  const qs = new URLSearchParams({ action: 'profile', driverId: id, month });
+  const res = await fetch(`/api/admin/driver-detail?${qs.toString()}`);
+  const body = await res.json();
+  if (!res.ok) throw new Error(body?.message ?? 'The driver could not be loaded.');
+  return body as DriverProfileData;
 }
 
 interface MonthOption {
@@ -212,6 +213,7 @@ export default function DriverDetailPage() {
   const [printMode, setPrintMode] = useState<'ledger' | 'vouchers'>('ledger');
   const [reloadTick, setReloadTick] = useState(0);
   const [financeRefreshKey, setFinanceRefreshKey] = useState(0);
+  const skipInitialRangeRef = useRef(true);
 
   const rangeKey = `${id}:${range.start}:${range.end}:${reloadTick}`;
   const [rangeState, setRangeState] = useState<{
@@ -225,23 +227,50 @@ export default function DriverDetailPage() {
 
   useEffect(() => {
     if (!id) return;
+    if (skipInitialRangeRef.current) {
+      skipInitialRangeRef.current = false;
+      return;
+    }
+    let active = true;
     async function loadInitial() {
       try {
-        const [data, live] = await Promise.all([
-          fetchDriverProfile(id, selectedMonth.value),
-          fetchDriverLiveBalance(id).catch(() => null),
-        ]);
+        const qs = new URLSearchParams({
+          action: 'bootstrap',
+          driverId: id,
+          month: selectedMonth.value,
+          start: range.start,
+          end: range.end,
+        });
+        const res = await fetch(`/api/admin/driver-detail?${qs.toString()}`);
+        const body = await res.json();
+        if (!res.ok) throw new Error(body?.message ?? 'The driver could not be loaded.');
+        if (!active) return;
+
+        const data = body.profile as DriverProfileData;
+        const live = (body.liveBalance as DriverLiveBalance | null) ?? null;
+        const initialRange = body.rangeRecords as DriverRangeRecords;
+
+        if (live) seedDriverLiveBalanceCache(id, live);
+        if (initialRange) {
+          seedDriverRangeCache(id, range.start, range.end, initialRange);
+          setRangeState({ key: `${id}:${range.start}:${range.end}:0`, records: initialRange, error: null });
+        }
         setDriver(data.driver);
         setVehicle(data.vehicle);
         setBalance(data.balance);
         setLiveBalance(live);
         setDriverCompensation(data.driverCompensation ?? null);
       } catch (e) {
-        setLoadError(e instanceof Error ? e.message : 'The driver could not be loaded.');
+        if (active) {
+          setLoadError(e instanceof Error ? e.message : 'The driver could not be loaded.');
+        }
       }
-      setLoading(false);
+      if (active) setLoading(false);
     }
-    loadInitial();
+    void loadInitial();
+    return () => {
+      active = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
@@ -279,9 +308,13 @@ export default function DriverDetailPage() {
 
   useEffect(() => {
     if (!id) return;
+    if (skipInitialRangeRef.current) {
+      skipInitialRangeRef.current = false;
+      return;
+    }
     let active = true;
     const key = `${id}:${range.start}:${range.end}:${reloadTick}`;
-    fetchDriverRangeRecords(id, range.start, range.end)
+    fetchDriverRangeRecords(id, range.start, range.end, reloadTick > 0)
       .then((res) => {
         if (!active) return;
         setRangeState({ key, records: res, error: null });
@@ -300,8 +333,9 @@ export default function DriverDetailPage() {
   }, [id, range.start, range.end, reloadTick]);
 
   const refreshFinance = () => {
+    invalidateRangeReportsCache();
     setFinanceRefreshKey((k) => k + 1);
-    fetchDriverLiveBalance(id).then(setLiveBalance).catch(() => {});
+    fetchDriverLiveBalance(id, true).then(setLiveBalance).catch(() => {});
   };
 
   const handleExpenseCreated = () => {

@@ -32,7 +32,7 @@ const MAX_ITEMS = 20;
 export const RECENT_RIDE_SELECT =
   'id, amount, ride_date, payment_method, created_at, drivers(name), vehicles(plate_number)';
 const RECENT_EXPENSE_SELECT =
-  'id, amount, category, expense_date, payment_method, created_at, drivers(name), vehicles(plate_number)';
+  'id, amount, category, expense_date, payment_method, created_at, drivers(name), vehicles!vehicle_id(plate_number)';
 const RECENT_HANDOVER_SELECT =
   'id, amount, handover_date, method, status, created_at, drivers(name)';
 const RECENT_CORRECTION_SELECT =

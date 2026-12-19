@@ -65,13 +65,14 @@ export async function fetchOverviewDashboard(
   period: OverviewPeriod = 'this_month'
 ): Promise<OverviewDashboardData> {
   const admin = getServiceAdmin();
+  const supabase = await createServerSupabase();
   const today = riyadhToday();
   const range = periodRange(period, today);
 
   const [financialsRes, activeCountRes, dailyRes] = await Promise.all([
-    admin.rpc('get_period_financials', { p_start: range.start, p_end: range.end }),
+    supabase.rpc('get_period_financials', { p_start: range.start, p_end: range.end }),
     admin.from('drivers').select('id', { count: 'exact', head: true }).eq('status', 'Active'),
-    admin.rpc('get_daily_totals', { p_start: range.start, p_end: range.end }),
+    supabase.rpc('get_daily_totals', { p_start: range.start, p_end: range.end }),
   ]);
 
   if (financialsRes.error) throw new Error(financialsRes.error.message);
@@ -524,7 +525,7 @@ export async function fetchDailyEntriesPage(opts: {
         let q = admin
           .from('expenses')
           .select(
-            'id, amount, category, expense_date, created_at, receipt_image_url, drivers(name), vehicles(plate_number)',
+            'id, amount, category, expense_date, created_at, receipt_image_url, drivers(name), vehicles!vehicle_id(plate_number)',
             { count: 'exact' }
           )
           .gte('expense_date', monthStart)
@@ -653,7 +654,7 @@ export async function fetchRealtimeBootstrap() {
         .limit(8),
       admin
         .from('expenses')
-        .select('id, amount, category, expense_date, payment_method, created_at, drivers(name), vehicles(plate_number)')
+        .select('id, amount, category, expense_date, payment_method, created_at, drivers(name), vehicles!vehicle_id(plate_number)')
         .order('created_at', { ascending: false })
         .limit(8),
       admin
