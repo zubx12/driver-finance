@@ -33,8 +33,11 @@ import {
 const QUICK_ROUTES = [
   'Jeddah → Makkah',
   'Makkah → Jeddah',
-  'Airport → Makkah',
   'Makkah → Madinah',
+  'Madinah → Makkah',
+  'Makkah Ziyarat',
+  'Taif Ziyarat',
+  'Madinah Ziyarat',
   'City Trip',
 ] as const;
 
