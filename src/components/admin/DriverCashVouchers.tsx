@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { fetchDriverStatement, type DriverStatement } from '@/lib/data/reports';
 import { quickSettleDriverMonth } from '@/lib/data/settlements';
-import { SettlementBreakdown, balanceWords } from '@/components/SettlementBreakdown';
+import { SettlementBreakdown, balanceWords, signed } from '@/components/SettlementBreakdown';
 import { riyadhToday } from '@/lib/dates';
 import { formatAmount, formatSar } from '@/lib/format';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -164,17 +164,36 @@ export function DriverCashVouchers({
           ) : (
             <>
               <SettlementBreakdown s={settlement} liveEstimatedPay={liveEstimatedPay} />
-              <p className="text-sm font-semibold text-ink">
-                {balanceWords(
+              {(() => {
+                const effectiveClosing =
                   settlement.status === 'closed'
                     ? (settlement.carried_forward ?? 0)
-                    : settlement.status === 'open' && Number(settlement.driver_pay) === 0 && liveEstimatedPay > 0
+                    : settlement.status === 'open' &&
+                        Number(settlement.driver_pay) === 0 &&
+                        liveEstimatedPay > 0
                       ? Math.round((Number(settlement.closing_balance) - liveEstimatedPay) * 100) / 100
-                      : settlement.closing_balance,
-                  'office'
-                )}
-                {settlement.status === 'closed' ? ' (settled)' : ''}
-              </p>
+                      : settlement.closing_balance;
+
+                if (settlement.status === 'open' && earlierOpenBlocker) {
+                  return (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50/70 dark:border-amber-900/40 dark:bg-amber-950/20 px-3 py-2 text-xs text-amber-900 dark:text-amber-200 space-y-0.5">
+                      <p className="font-semibold">
+                        This month only: {signed(effectiveClosing)}
+                      </p>
+                      <p className="text-[11px] opacity-90">
+                        {earlierOpenBlocker} — earlier month balance has not carried into this month yet. Check Live Balance above for the true total owed.
+                      </p>
+                    </div>
+                  );
+                }
+
+                return (
+                  <p className="text-sm font-semibold text-ink">
+                    {balanceWords(effectiveClosing, 'office')}
+                    {settlement.status === 'closed' ? ' (settled)' : ''}
+                  </p>
+                );
+              })()}
 
               {settleNotice && (
                 <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">

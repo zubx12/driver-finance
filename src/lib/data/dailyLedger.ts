@@ -65,9 +65,12 @@ export interface DriverLiveBalance {
   opening_balance: number;
   cash_collected: number;
   vouchers_collected: number;
+  office_voucher_revenue?: number;
+  total_net_revenue?: number;
   expenses_paid: number;
   driver_pay: number;
   estimated_pay?: number;
+  current_month_estimated_pay?: number;
   total_driver_pay?: number;
   draft_driver_pay: number;
   handovers_confirmed: number;

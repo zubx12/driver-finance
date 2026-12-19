@@ -770,10 +770,15 @@ export function DriverDetailClient({
                 {/* Exact formula breakdown tiles */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-3 border-t border-line text-xs">
                   <div className="rounded-xl bg-canvas px-3 py-2">
-                    <p className="text-ink-soft">Cash + Vouchers</p>
+                    <p className="text-ink-soft">Cash + Driver Vouchers</p>
                     <p className="font-bold text-sm tabular-nums text-emerald-700 dark:text-emerald-400 mt-0.5">
                       +{formatSar(Number(liveBalance.cash_collected) + Number(liveBalance.vouchers_collected))}
                     </p>
+                    {Number(liveBalance.office_voucher_revenue ?? 0) > 0 && (
+                      <p className="text-[11px] text-ink-soft mt-0.5">
+                        Excludes {formatSar(liveBalance.office_voucher_revenue)} office/open voucher
+                      </p>
+                    )}
                   </div>
                   <div className="rounded-xl bg-canvas px-3 py-2">
                     <p className="text-ink-soft">Driver Expenses</p>
@@ -788,6 +793,11 @@ export function DriverDetailClient({
                     <p className="font-bold text-sm tabular-nums text-navy dark:text-gold mt-0.5">
                       −{formatSar(liveBalance.total_driver_pay ?? liveBalance.driver_pay)}
                     </p>
+                    {Number(liveBalance.total_net_revenue ?? 0) > 0 && (
+                      <p className="text-[11px] text-ink-soft mt-0.5">
+                        On {formatSar(liveBalance.total_net_revenue)} net revenue
+                      </p>
+                    )}
                   </div>
                   <div className="rounded-xl bg-canvas px-3 py-2">
                     <p className="text-ink-soft">Handed Over</p>
@@ -810,7 +820,11 @@ export function DriverDetailClient({
             refreshKey={financeRefreshKey}
             liveEstimatedPay={
               selectedMonth.value === riyadhToday().slice(0, 7)
-                ? Number(liveBalance?.estimated_pay ?? 0)
+                ? Number(
+                    liveBalance?.current_month_estimated_pay ??
+                      liveBalance?.estimated_pay ??
+                      0
+                  )
                 : 0
             }
             monthSelector={monthSelectControl}
