@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   PlusCircle,
   Receipt,
@@ -17,7 +18,6 @@ import { Card, CardContent } from '@/components/ui/card';
 import { useDriver } from '@/contexts/DriverContext';
 import { DriverLoadingScreen } from '@/components/driver/DriverLoadingScreen';
 import { useMyExpenses, useMyHandovers, useMyRides } from '@/lib/db/use-my-entries';
-import { createClient } from '@/lib/supabase/client';
 import { addDays, riyadhToday } from '@/lib/dates';
 import { formatSar } from '@/lib/format';
 import {
@@ -27,35 +27,27 @@ import {
   calculateOutstandingVouchers,
 } from '@/lib/finance-service';
 
-interface DriverReminder {
-  id: string;
-  code: string;
-  severity: 'warning' | 'danger';
-  days_missing: number | null;
-  title: string;
-  detail: string;
-  href: string;
-}
-
 export default function DriverDashboard() {
-  const { driverId, driverName, vehicleMake, vehicleModel, vehiclePlate, vehicleId, loading } =
-    useDriver();
-  const [serverReminders, setServerReminders] = useState<DriverReminder[]>([]);
+  const router = useRouter();
+  const {
+    driverId,
+    driverName,
+    vehicleMake,
+    vehicleModel,
+    vehiclePlate,
+    vehicleId,
+    reminders: serverReminders,
+    loading,
+  } = useDriver();
 
+  // Warm key routes on idle so tab & entry navigation feels instant.
   useEffect(() => {
     if (!driverId) return;
-    let active = true;
-    createClient()
-      .rpc('get_driver_reminders')
-      .then(({ data, error }) => {
-        if (active && !error && Array.isArray(data)) {
-          setServerReminders(data as DriverReminder[]);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [driverId]);
+    router.prefetch('/driver/add-ride');
+    router.prefetch('/driver/add-expense');
+    router.prefetch('/driver/history');
+    router.prefetch('/driver/cash');
+  }, [driverId, router]);
 
   const allRides = useMyRides() ?? [];
   const allExpenses = useMyExpenses() ?? [];

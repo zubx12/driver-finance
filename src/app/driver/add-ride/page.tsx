@@ -4,13 +4,31 @@ import { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowLeft, CheckCircle2, Camera, Image as ImageIcon, Wallet, FileText, MapPin } from 'lucide-react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Camera,
+  Image as ImageIcon,
+  Wallet,
+  FileText,
+  MapPin,
+  Receipt,
+  ChevronDown,
+  ChevronUp,
+  ShieldAlert,
+} from 'lucide-react';
 import { db } from '@/lib/db/dexie';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useDriver } from '@/contexts/DriverContext';
 import { useToast } from '@/components/ui/ToastProvider';
+import { compressReceiptImage } from '@/lib/media/compressImage';
+import {
+  QUICK_EXPENSE_CATEGORIES,
+  EXPENSE_PAY_OPTIONS,
+  type QuickExpenseCategory,
+} from '@/lib/driver/expensePresets';
 
 const QUICK_ROUTES = [
   'Jeddah → Makkah',
@@ -37,19 +55,52 @@ export default function AddRidePage() {
   const [voucherReference, setVoucherReference] = useState('');
   const [notes, setNotes] = useState('');
 
+  // Optional ride expense (with mandatory receipt when enabled)
+  const [includeExpense, setIncludeExpense] = useState(false);
+  const [expAmount, setExpAmount] = useState('');
+  const [expChip, setExpChip] = useState<string>('fuel');
+  const [expCategory, setExpCategory] = useState('Fuel');
+  const [expAllocation, setExpAllocation] = useState<'Current Vehicle' | 'Driver' | 'Other / Company'>('Current Vehicle');
+  const [expPaySource, setExpPaySource] = useState<'Cash' | 'Own Money' | 'Company Card'>('Cash');
+  const [expNote, setExpNote] = useState('');
+  const [expReceiptPreview, setExpReceiptPreview] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+
   const [isSubmitting, setIsSubmitting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const expFileInputRef = useRef<HTMLInputElement>(null);
 
   const payers = useLiveQuery(() => db.payers.toArray(), [], []);
 
-  const handleImageCapture = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageCapture = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setImagePreview(reader.result as string);
-    };
-    reader.readAsDataURL(file);
+    setFormError(null);
+    try {
+      const compressed = await compressReceiptImage(file);
+      setImagePreview(compressed);
+    } catch {
+      setFormError('Could not read ride photo. Please try another.');
+    }
+  };
+
+  const handleExpenseReceiptCapture = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setFormError(null);
+    try {
+      const compressed = await compressReceiptImage(file);
+      setExpReceiptPreview(compressed);
+    } catch {
+      setFormError('Could not read receipt photo. Please take another photo.');
+    }
+  };
+
+  const selectExpenseChip = (item: QuickExpenseCategory) => {
+    setExpChip(item.id);
+    setExpCategory(item.category);
+    setExpAllocation(item.allocation);
+    setFormError(null);
   };
 
   const resolveOrCreateLocalPayer = async (rawName: string) => {
@@ -77,19 +128,42 @@ export default function AddRidePage() {
   };
 
   const amountNum = Number(revenue);
+  const expAmountNum = Number(expAmount) || 0;
   const hasVoucherPayer =
     revenueType !== 'VOUCHER' || Boolean(payerId) || (addingPayer && newPayerName.trim().length > 0);
 
-  const isFormValid =
+  const isRideValid =
     revenue.trim() !== '' &&
     !Number.isNaN(amountNum) &&
     amountNum > 0 &&
     hasVoucherPayer;
 
+  const isFormValid = isRideValid && (!includeExpense || expAmountNum > 0);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isFormValid) return;
+    if (isSubmitting) return;
+    if (!isRideValid) {
+      setFormError('Enter a valid ride amount and required voucher details.');
+      return;
+    }
 
+    if (includeExpense) {
+      if (expAmountNum <= 0) {
+        setFormError('Enter the ride expense amount.');
+        return;
+      }
+      if (expChip === 'other' && !expNote.trim()) {
+        setFormError('Write what you paid for under Expense note.');
+        return;
+      }
+      if (!expReceiptPreview) {
+        setFormError('Take a receipt photo for the ride expense.');
+        return;
+      }
+    }
+
+    setFormError(null);
     setIsSubmitting(true);
     try {
       let resolvedPayerId: string | undefined;
@@ -114,6 +188,7 @@ export default function AddRidePage() {
         minute: '2-digit',
       });
 
+      const trimmedRoute = route.trim() || undefined;
       const ride = {
         id: crypto.randomUUID(),
         date: today,
@@ -124,7 +199,7 @@ export default function AddRidePage() {
         payerId: resolvedPayerId,
         payerName: resolvedPayerName,
         voucherReference: revenueType === 'VOUCHER' ? voucherReference.trim() || undefined : undefined,
-        route: route.trim() || undefined,
+        route: trimmedRoute,
         notes: notes.trim() || undefined,
         evidenceImageBase64: imagePreview || undefined,
         driverId,
@@ -133,9 +208,41 @@ export default function AddRidePage() {
         createdAt: now,
       };
 
-      await db.rides.add(ride);
+      const linkedNote = expNote.trim()
+        ? trimmedRoute
+          ? `${trimmedRoute} · ${expNote.trim()}`
+          : expNote.trim()
+        : trimmedRoute
+        ? `Ride expense (${trimmedRoute})`
+        : undefined;
+
+      const linkedExpense = includeExpense
+        ? {
+            id: crypto.randomUUID(),
+            date: today,
+            time,
+            amount: expAmountNum,
+            category: expCategory,
+            allocation: expAllocation,
+            vehicleId: expAllocation === 'Current Vehicle' ? (vehicleId ?? undefined) : undefined,
+            paymentSource: expPaySource,
+            description: linkedNote,
+            receiptImageBase64: expReceiptPreview!,
+            driverId,
+            syncStatus: 'pending' as const,
+            createdAt: now,
+          }
+        : null;
+
+      await db.transaction('rw', db.rides, db.expenses, async () => {
+        await db.rides.add(ride);
+        if (linkedExpense) {
+          await db.expenses.add(linkedExpense);
+        }
+      });
+
       import('@/lib/sync/sync-engine').then(({ runSync }) => runSync()).catch(() => {});
-      toast.success('Ride saved');
+      toast.success(linkedExpense ? 'Ride & expense saved' : 'Ride saved');
       router.push('/driver');
     } catch {
       toast.error('Could not save ride');
@@ -308,11 +415,191 @@ export default function AddRidePage() {
             </section>
           )}
 
-          {/* 5. Optional Note & Photo */}
+          {/* 5. Optional Trip Expense (with Mandatory Receipt) */}
+          <section className="bg-surface dark:bg-zinc-900 rounded-2xl border border-line overflow-hidden">
+            <button
+              type="button"
+              onClick={() => {
+                setIncludeExpense((prev) => !prev);
+                setFormError(null);
+              }}
+              aria-expanded={includeExpense}
+              className="w-full flex items-center justify-between p-4 text-left cursor-pointer hover:bg-canvas/60"
+            >
+              <div className="flex items-center gap-3">
+                <div
+                  className={`h-10 w-10 rounded-xl flex items-center justify-center shrink-0 ${
+                    includeExpense ? 'bg-navy text-gold' : 'bg-amber-50 text-gold dark:bg-amber-950/30'
+                  }`}
+                >
+                  <Receipt className="h-5 w-5" strokeWidth={2} />
+                </div>
+                <div>
+                  <div className="text-sm font-bold text-ink">
+                    {includeExpense ? 'Ride Expense Attached' : 'Add Ride Expense (Optional)'}
+                  </div>
+                  <div className="text-xs text-ink-soft">
+                    Fuel, parking, or wash paid on this trip · requires receipt
+                  </div>
+                </div>
+              </div>
+              {includeExpense ? (
+                <ChevronUp className="h-5 w-5 text-ink-soft shrink-0" />
+              ) : (
+                <ChevronDown className="h-5 w-5 text-ink-soft shrink-0" />
+              )}
+            </button>
+
+            {includeExpense && (
+              <div className="p-4 pt-1 border-t border-line space-y-4">
+                <div>
+                  <Label className="text-xs font-semibold text-ink-soft mb-2 block">
+                    Expense Type
+                  </Label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {QUICK_EXPENSE_CATEGORIES.map((item) => {
+                      const Icon = item.icon;
+                      const active = expChip === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => selectExpenseChip(item)}
+                          className={`flex flex-col items-center justify-center gap-1 h-16 rounded-xl border-2 text-xs font-bold cursor-pointer ${
+                            active
+                              ? 'border-navy bg-navy text-white'
+                              : 'border-line bg-canvas text-ink-soft hover:border-navy/40'
+                          }`}
+                        >
+                          <Icon className={`h-5 w-5 ${active ? 'text-gold' : ''}`} strokeWidth={1.9} />
+                          {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="ride-exp-amount" className="text-xs font-semibold text-ink">
+                    Expense Amount *
+                  </Label>
+                  <div className="relative">
+                    <Input
+                      id="ride-exp-amount"
+                      type="number"
+                      inputMode="decimal"
+                      step="0.01"
+                      min="0"
+                      placeholder="0"
+                      value={expAmount}
+                      onChange={(e) => {
+                        setExpAmount(e.target.value);
+                        setFormError(null);
+                      }}
+                      className="text-2xl h-14 pl-4 pr-14 font-bold rounded-xl tabular-nums"
+                    />
+                    <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-ink-soft">
+                      SAR
+                    </span>
+                  </div>
+                </div>
+
+                <div>
+                  <Label className="text-xs font-semibold text-ink-soft mb-2 block">
+                    Paid From
+                  </Label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {EXPENSE_PAY_OPTIONS.map((opt) => {
+                      const Icon = opt.icon;
+                      const active = expPaySource === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setExpPaySource(opt.value)}
+                          className={`flex flex-col items-center justify-center gap-1 h-16 rounded-xl border-2 px-1 cursor-pointer ${
+                            active
+                              ? 'border-navy bg-navy text-white'
+                              : 'border-line bg-canvas text-ink-soft hover:border-navy/40'
+                          }`}
+                        >
+                          <Icon className={`h-4 w-4 ${active ? 'text-gold' : ''}`} strokeWidth={1.9} />
+                          <span className="text-xs font-bold leading-tight">{opt.label}</span>
+                          <span className={`text-[10px] ${active ? 'text-white/75' : 'text-ink-soft'}`}>
+                            {opt.sub}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="ride-exp-note" className="text-xs font-semibold text-ink-soft">
+                    {expChip === 'other' ? 'Expense Note *' : 'Expense Note (Optional)'}
+                  </Label>
+                  <Input
+                    id="ride-exp-note"
+                    type="text"
+                    placeholder={expChip === 'other' ? 'What did you pay for?' : 'e.g. Highway toll / Fuel'}
+                    value={expNote}
+                    onChange={(e) => {
+                      setExpNote(e.target.value);
+                      setFormError(null);
+                    }}
+                    className="h-11 rounded-xl"
+                  />
+                </div>
+
+                <div>
+                  <Label className="text-xs font-semibold text-ink mb-2 block">
+                    Expense Receipt Photo *
+                  </Label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="hidden"
+                    ref={expFileInputRef}
+                    onChange={handleExpenseReceiptCapture}
+                  />
+                  {!expReceiptPreview ? (
+                    <button
+                      type="button"
+                      onClick={() => expFileInputRef.current?.click()}
+                      className="w-full flex items-center justify-center gap-2 border-2 border-dashed border-navy/40 rounded-xl h-16 bg-canvas text-sm font-bold text-navy dark:text-gold hover:bg-navy/5 cursor-pointer"
+                    >
+                      <Camera className="h-5 w-5" />
+                      Take Receipt Photo
+                    </button>
+                  ) : (
+                    <div className="relative rounded-xl overflow-hidden border border-line">
+                      <img
+                        src={expReceiptPreview}
+                        alt="Expense receipt"
+                        className="w-full h-40 object-cover"
+                      />
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        className="absolute bottom-2 right-2 bg-white text-ink"
+                        onClick={() => expFileInputRef.current?.click()}
+                      >
+                        <ImageIcon className="h-4 w-4 mr-1.5" /> Change
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* 6. Optional Note & Photo */}
           <section className="bg-surface dark:bg-zinc-900 rounded-2xl p-4 border border-line space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="notes" className="text-sm font-medium text-ink-soft">
-                Note (Optional)
+                Ride Note (Optional)
               </Label>
               <Input
                 id="notes"
@@ -326,7 +613,7 @@ export default function AddRidePage() {
 
             <div>
               <Label className="text-sm font-medium text-ink-soft mb-2 block">
-                Photo (Optional)
+                Ride Photo (Optional)
               </Label>
               <input
                 type="file"
@@ -363,13 +650,24 @@ export default function AddRidePage() {
             </div>
           </section>
 
+          {formError && (
+            <div className="flex items-center gap-2 p-3 rounded-xl bg-danger/10 border border-danger/25 text-danger text-sm font-medium">
+              <ShieldAlert className="h-4 w-4 shrink-0" />
+              {formError}
+            </div>
+          )}
+
           <Button
             type="submit"
             disabled={isSubmitting || !isFormValid}
             className="w-full h-14 text-base font-bold rounded-xl bg-navy hover:bg-navy-deep text-white gap-2 disabled:opacity-50"
           >
             <CheckCircle2 className="h-5 w-5" />
-            {isSubmitting ? 'Saving…' : 'Save Ride'}
+            {isSubmitting
+              ? 'Saving…'
+              : includeExpense
+              ? 'Save Ride & Expense'
+              : 'Save Ride'}
           </Button>
         </form>
       </main>

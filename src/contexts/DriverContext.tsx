@@ -4,6 +4,16 @@ import { createContext, useContext, useEffect, useState, ReactNode } from 'react
 import { createClient } from '@/lib/supabase/client';
 import { hydrateFromServer, refreshPaymentStatuses, refreshHandovers } from '@/lib/data/hydrateFromServer';
 
+export interface DriverReminderItem {
+  id: string;
+  code: string;
+  severity: 'warning' | 'danger';
+  days_missing: number | null;
+  title: string;
+  detail: string;
+  href: string;
+}
+
 interface DriverProfile {
   driverId: string;
   driverName: string;
@@ -26,6 +36,7 @@ interface DriverProfile {
 }
 
 interface DriverContextValue extends DriverProfile {
+  reminders: DriverReminderItem[];
   loading: boolean;
   /** Signed in, but no driver record is available: account closed (Left) or not linked. */
   accountClosed: boolean;
@@ -33,6 +44,7 @@ interface DriverContextValue extends DriverProfile {
 }
 
 const CACHE_PREFIX = 'driver_profile_v1:';
+const REMINDER_CACHE_PREFIX = 'driver_reminders_v1:';
 
 function readCachedProfile(userId: string): DriverProfile | null {
   if (typeof window === 'undefined') return null;
@@ -55,13 +67,36 @@ function writeCachedProfile(userId: string, profile: DriverProfile) {
   }
 }
 
+function readCachedReminders(userId: string): DriverReminderItem[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(`${REMINDER_CACHE_PREFIX}${userId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as DriverReminderItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCachedReminders(userId: string, reminders: DriverReminderItem[]) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(`${REMINDER_CACHE_PREFIX}${userId}`, JSON.stringify(reminders));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
 export function clearDriverProfileCache() {
   if (typeof window === 'undefined') return;
   try {
     const toDelete: string[] = [];
     for (let i = 0; i < window.localStorage.length; i++) {
       const k = window.localStorage.key(i);
-      if (k && k.startsWith(CACHE_PREFIX)) toDelete.push(k);
+      if (k && (k.startsWith(CACHE_PREFIX) || k.startsWith(REMINDER_CACHE_PREFIX))) {
+        toDelete.push(k);
+      }
     }
     toDelete.forEach((k) => window.localStorage.removeItem(k));
   } catch {
@@ -92,13 +127,18 @@ const defaultProfile: DriverProfile = {
 
 const DriverContext = createContext<DriverContextValue>({
   ...defaultProfile,
+  reminders: [],
   loading: true,
   accountClosed: false,
   reload: () => {},
 });
 
+let lastBackgroundSyncAt = 0;
+const BACKGROUND_SYNC_COOLDOWN_MS = 60_000;
+
 export function DriverProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<DriverProfile>(defaultProfile);
+  const [reminders, setReminders] = useState<DriverReminderItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [accountClosed, setAccountClosed] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
@@ -108,149 +148,122 @@ export function DriverProvider({ children }: { children: ReactNode }) {
 
     async function loadDriver() {
       const supabase = createClient();
-
-      // Read local session immediately (~0ms) so returning opens can render at once
-      // and cold opens can query the driver row in parallel with auth.getUser().
       const {
         data: { session },
       } = await supabase.auth.getSession();
 
-      let user = session?.user ?? null;
-      if (user) {
-        const cached = readCachedProfile(user.id);
+      const localUser = session?.user ?? null;
+      const hadCache = Boolean(localUser && readCachedProfile(localUser.id));
+      if (localUser) {
+        const cached = readCachedProfile(localUser.id);
         if (cached && active) {
           setProfile(cached);
+          setReminders(readCachedReminders(localUser.id));
           setAccountClosed(false);
           setLoading(false);
         }
       }
 
-      const driverSelect =
-        'id, name, username, phone, iqama_number, agreement_notes, agreement_version, agreement_accepted_at, agreement_accepted_version, status, vehicle_id';
-
-      let driver: {
-        id: string;
-        name: string;
-        username: string | null;
-        phone: string | null;
-        iqama_number: string | null;
-        agreement_notes: string | null;
-        agreement_version: number | null;
-        agreement_accepted_at: string | null;
-        agreement_accepted_version: number | null;
-        status: string;
-        vehicle_id: string | null;
-      } | null = null;
-
-      if (user) {
-        const [userRes, driverRes] = await Promise.all([
-          supabase.auth.getUser(),
-          supabase.from('drivers').select(driverSelect).eq('linked_auth_id', user.id).single(),
-        ]);
-        if (userRes.data?.user) {
-          user = userRes.data.user;
-          driver = driverRes.data;
-        } else if (userRes.error && !navigator.onLine) {
-          // Offline with valid cached session/profile: keep working offline.
-          if (active) setLoading(false);
-          return;
-        } else if (userRes.error) {
-          clearDriverProfileCache();
-          window.location.href = '/login/driver';
-          return;
-        }
-      } else {
-        const {
-          data: { user: verifiedUser },
-        } = await supabase.auth.getUser();
-        if (!verifiedUser) {
-          clearDriverProfileCache();
-          window.location.href = '/login/driver';
-          return;
-        }
-        user = verifiedUser;
-        const { data: driverData } = await supabase
-          .from('drivers')
-          .select(driverSelect)
-          .eq('linked_auth_id', user.id)
-          .single();
-        driver = driverData;
-      }
-
-      if (!active) return;
-
-      // A driver who has left (or an unlinked account) gets no driver record.
-      if (!driver) {
-        clearDriverProfileCache();
-        setAccountClosed(true);
-        setLoading(false);
+      if (typeof navigator !== 'undefined' && !navigator.onLine && hadCache) {
         return;
       }
-      setAccountClosed(false);
 
-      const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Riyadh' });
+      try {
+        const res = await fetch('/api/driver/bootstrap');
+        if (!active) return;
 
-      // Fetch assigned vehicle & compensation in parallel (1 round-trip instead of 2)
-      const [vehicleRes, compRes] = driver.vehicle_id
-        ? await Promise.all([
-            supabase
-              .from('vehicles')
-              .select('make, model, plate_number')
-              .eq('id', driver.vehicle_id)
-              .single(),
-            supabase
-              .from('driver_compensation')
-              .select('compensation_type, commission_percentage, fixed_salary_amount, bonus_rate')
-              .eq('driver_id', driver.id)
-              .eq('vehicle_id', driver.vehicle_id)
-              .lte('effective_from', today)
-              .or(`effective_to.is.null,effective_to.gt.${today}`)
-              .order('effective_from', { ascending: false })
-              .limit(1)
-              .maybeSingle(),
-          ])
-        : [{ data: null }, { data: null }];
+        if (res.status === 401 || res.status === 403) {
+          clearDriverProfileCache();
+          window.location.href = '/login/driver';
+          return;
+        }
 
-      if (!active) return;
+        if (!res.ok) {
+          if (hadCache) return;
+          setLoading(false);
+          return;
+        }
 
-      const vehicleMake = vehicleRes.data?.make ?? '';
-      const vehicleModel = vehicleRes.data?.model ?? '';
-      const vehiclePlate = vehicleRes.data?.plate_number ?? '';
+        const boot = (await res.json()) as {
+          driver: {
+            id: string;
+            name: string;
+            username: string | null;
+            phone: string | null;
+            iqama_number: string | null;
+            agreement_notes: string | null;
+            agreement_version: number | null;
+            agreement_accepted_at: string | null;
+            agreement_accepted_version: number | null;
+            status: string;
+            vehicle_id: string | null;
+          } | null;
+          vehicle: { make: string; model: string; plate_number: string } | null;
+          compensation: {
+            compensation_type: 'commission' | 'fixed_salary';
+            commission_percentage: number | null;
+            fixed_salary_amount: number | null;
+            bonus_rate: number | null;
+          } | null;
+          reminders?: DriverReminderItem[];
+          email?: string | null;
+        };
 
-      const comp = compRes.data;
-      const nextProfile: DriverProfile = {
-        driverId: driver.id,
-        driverName: driver.name,
-        username: driver.username ?? user.email?.split('@')[0] ?? '',
-        phone: driver.phone ?? null,
-        iqamaNumber: driver.iqama_number ?? null,
-        agreementNotes: driver.agreement_notes ?? null,
-        agreementVersion: driver.agreement_version ?? 1,
-        agreementAcceptedAt: driver.agreement_accepted_at ?? null,
-        agreementAcceptedVersion: driver.agreement_accepted_version ?? null,
-        status: driver.status,
-        vehicleId: driver.vehicle_id,
-        vehicleMake,
-        vehicleModel,
-        vehiclePlate,
-        payType: comp?.compensation_type ?? null,
-        commissionRate: comp?.commission_percentage ?? null,
-        fixedSalary: comp?.fixed_salary_amount ?? null,
-        bonusRate: comp?.bonus_rate ?? 0,
-      };
+        if (!boot.driver) {
+          clearDriverProfileCache();
+          setAccountClosed(true);
+          setLoading(false);
+          return;
+        }
 
-      writeCachedProfile(user.id, nextProfile);
-      setProfile(nextProfile);
-      // Unblock UI immediately; Dexie useLiveQuery updates rides/expenses/handovers as background sync completes.
-      setLoading(false);
+        setAccountClosed(false);
+        const driver = boot.driver;
+        const comp = boot.compensation;
+        const nextProfile: DriverProfile = {
+          driverId: driver.id,
+          driverName: driver.name,
+          username: driver.username ?? boot.email?.split('@')[0] ?? '',
+          phone: driver.phone ?? null,
+          iqamaNumber: driver.iqama_number ?? null,
+          agreementNotes: driver.agreement_notes ?? null,
+          agreementVersion: driver.agreement_version ?? 1,
+          agreementAcceptedAt: driver.agreement_accepted_at ?? null,
+          agreementAcceptedVersion: driver.agreement_accepted_version ?? null,
+          status: driver.status,
+          vehicleId: driver.vehicle_id,
+          vehicleMake: boot.vehicle?.make ?? '',
+          vehicleModel: boot.vehicle?.model ?? '',
+          vehiclePlate: boot.vehicle?.plate_number ?? '',
+          payType: comp?.compensation_type ?? null,
+          commissionRate: comp?.commission_percentage ?? null,
+          fixedSalary: comp?.fixed_salary_amount ?? null,
+          bonusRate: comp?.bonus_rate ?? 0,
+        };
 
-      void Promise.allSettled([
-        hydrateFromServer(driver.id),
-        refreshPaymentStatuses(driver.id),
-        refreshHandovers(driver.id),
-      ]).catch((err) => {
-        console.warn('[Hydrate] Background sync warning:', err);
-      });
+        const cacheUserId = localUser?.id ?? driver.id;
+        writeCachedProfile(cacheUserId, nextProfile);
+        const nextReminders = Array.isArray(boot.reminders) ? boot.reminders : [];
+        writeCachedReminders(cacheUserId, nextReminders);
+
+        setProfile(nextProfile);
+        setReminders(nextReminders);
+        setLoading(false);
+
+        const now = Date.now();
+        if (reloadTick > 0 || now - lastBackgroundSyncAt >= BACKGROUND_SYNC_COOLDOWN_MS) {
+          lastBackgroundSyncAt = now;
+          void Promise.allSettled([
+            hydrateFromServer(driver.id),
+            refreshPaymentStatuses(driver.id),
+            refreshHandovers(driver.id),
+          ]).catch((err) => {
+            console.warn('[Hydrate] Background sync warning:', err);
+          });
+        }
+      } catch {
+        // Network error while offline: keep local cached profile running cleanly.
+        if (active) setLoading(false);
+      }
     }
 
     void loadDriver();
@@ -265,7 +278,7 @@ export function DriverProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <DriverContext.Provider value={{ ...profile, loading, accountClosed, reload }}>
+    <DriverContext.Provider value={{ ...profile, reminders, loading, accountClosed, reload }}>
       {children}
     </DriverContext.Provider>
   );

@@ -45,12 +45,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       const trimmed = message.trim();
       if (!trimmed) return;
       const id = nextId++;
-      setItems((curr) => [...curr.slice(-3), { id, kind, message: trimmed }]);
+      setItems((curr) => {
+        if (curr.some((t) => t.kind === kind && t.message === trimmed)) {
+          return curr;
+        }
+        return [...curr.slice(-2), { id, kind, message: trimmed }];
+      });
       // Errors stay until manually closed so users never miss a failure.
       if (kind !== 'error') {
         setTimeout(() => {
           dismiss(id);
-        }, 4500);
+        }, 3500);
       }
     },
     [dismiss]
@@ -70,7 +75,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       {items.length > 0 && (
         <div
-          className="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-96 z-[100] space-y-2 pointer-events-none print:hidden"
+          className="fixed bottom-20 sm:bottom-4 right-4 left-4 sm:left-auto sm:w-96 z-[100] space-y-2 pointer-events-none print:hidden"
           aria-live="polite"
         >
           {items.map((t) => {

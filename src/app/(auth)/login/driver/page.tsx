@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Car, Shield, User, Key, ArrowRight, AlertCircle } from 'lucide-react';
@@ -16,6 +16,10 @@ export default function DriverLoginPage() {
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    router.prefetch('/driver');
+  }, [router]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -47,7 +51,6 @@ export default function DriverLoginPage() {
         return;
       }
       router.push(home);
-      router.refresh();
     } catch {
       setError('An unexpected error occurred. Please try again.');
     } finally {

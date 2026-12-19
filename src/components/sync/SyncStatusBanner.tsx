@@ -11,11 +11,11 @@
  *  - Green   briefly right after upload finishes
  */
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useSyncStatus } from '@/lib/sync/use-sync-status';
 import { runSync } from '@/lib/sync/sync-engine';
-import { WifiOff, RefreshCw, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import { WifiOff, RefreshCw, AlertCircle, Loader2 } from 'lucide-react';
 
 function subscribeOnline(cb: () => void) {
   window.addEventListener('online', cb);
@@ -27,24 +27,8 @@ function subscribeOnline(cb: () => void) {
 }
 
 export function SyncStatusBanner() {
-  const { pendingCount, failedCount, isSyncing, lastSyncedAt, lastError } = useSyncStatus();
+  const { pendingCount, failedCount, isSyncing, lastError } = useSyncStatus();
   const isOnline = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
-  const [showSuccess, setShowSuccess] = useState(false);
-  const prevSyncedRef = useRef<Date | null>(null);
-
-  useEffect(() => {
-    if (lastSyncedAt && lastSyncedAt !== prevSyncedRef.current) {
-      prevSyncedRef.current = lastSyncedAt;
-      if (pendingCount === 0 && failedCount === 0 && !lastError) {
-        const showTimer = setTimeout(() => setShowSuccess(true), 0);
-        const hideTimer = setTimeout(() => setShowSuccess(false), 3000);
-        return () => {
-          clearTimeout(showTimer);
-          clearTimeout(hideTimer);
-        };
-      }
-    }
-  }, [lastSyncedAt, pendingCount, failedCount, lastError]);
 
   if (isSyncing) {
     return (
@@ -98,15 +82,6 @@ export function SyncStatusBanner() {
       <div className="fixed top-0 left-0 right-0 z-50 flex items-center justify-center gap-2 bg-warning text-white text-xs font-semibold py-2">
         <RefreshCw className="h-4 w-4 shrink-0" />
         {pendingCount} waiting to upload…
-      </div>
-    );
-  }
-
-  if (showSuccess) {
-    return (
-      <div className="fixed top-0 left-0 right-0 z-50 flex items-center justify-center gap-2 bg-success text-white text-xs font-semibold py-2">
-        <CheckCircle2 className="h-4 w-4" />
-        Saved
       </div>
     );
   }

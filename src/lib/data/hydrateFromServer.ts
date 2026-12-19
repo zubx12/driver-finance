@@ -104,12 +104,14 @@ async function refreshPayers() {
  */
 export async function refreshPaymentStatuses(driverId: string): Promise<number> {
   const supabase = createClient();
+  const since = addDays(riyadhToday(), -120);
 
   const { data: serverRides } = await supabase
     .from('rides')
     .select('id, payment_status')
     .eq('driver_id', driverId)
-    .eq('payment_method', 'Voucher');
+    .eq('payment_method', 'Voucher')
+    .gte('ride_date', since);
 
   if (!serverRides || serverRides.length === 0) return 0;
 

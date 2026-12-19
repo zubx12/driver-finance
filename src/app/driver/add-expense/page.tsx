@@ -8,15 +8,6 @@ import {
   Camera,
   CheckCircle2,
   Image as ImageIcon,
-  Fuel,
-  Sparkles,
-  Wrench,
-  Utensils,
-  ParkingCircle,
-  MoreHorizontal,
-  Wallet,
-  CreditCard,
-  UserCheck,
   Calendar,
   ShieldAlert,
 } from 'lucide-react';
@@ -27,36 +18,12 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/components/ui/ToastProvider';
-
-type QuickCategory = {
-  id: string;
-  label: string;
-  category: string;
-  allocation: 'Current Vehicle' | 'Driver' | 'Other / Company';
-  icon: typeof Fuel;
-};
-
-const QUICK_CATEGORIES: QuickCategory[] = [
-  { id: 'fuel', label: 'Fuel', category: 'Fuel', allocation: 'Current Vehicle', icon: Fuel },
-  { id: 'wash', label: 'Car Wash', category: 'Car Wash', allocation: 'Current Vehicle', icon: Sparkles },
-  { id: 'repair', label: 'Repair', category: 'Maintenance', allocation: 'Current Vehicle', icon: Wrench },
-  { id: 'parking', label: 'Parking', category: 'Parking', allocation: 'Current Vehicle', icon: ParkingCircle },
-  { id: 'food', label: 'Food', category: 'Driver Meal', allocation: 'Driver', icon: Utensils },
-  { id: 'other', label: 'Other', category: 'Other Vehicle Expense', allocation: 'Current Vehicle', icon: MoreHorizontal },
-];
-
-type PayOption = {
-  value: 'Cash' | 'Own Money' | 'Company Card';
-  label: string;
-  sub: string;
-  icon: typeof Wallet;
-};
-
-const PAY_OPTIONS: PayOption[] = [
-  { value: 'Cash', label: 'Cash', sub: 'Ride cash', icon: Wallet },
-  { value: 'Own Money', label: 'My Money', sub: 'Office repays', icon: UserCheck },
-  { value: 'Company Card', label: 'Company', sub: 'Company card', icon: CreditCard },
-];
+import { compressReceiptImage } from '@/lib/media/compressImage';
+import {
+  QUICK_EXPENSE_CATEGORIES as QUICK_CATEGORIES,
+  EXPENSE_PAY_OPTIONS as PAY_OPTIONS,
+  type QuickExpenseCategory as QuickCategory,
+} from '@/lib/driver/expensePresets';
 
 export default function AddExpensePage() {
   const router = useRouter();
@@ -90,29 +57,16 @@ export default function AddExpensePage() {
     setFormError(null);
   };
 
-  const handleImageCapture = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageCapture = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setFormError(null);
-    const objectUrl = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      const MAX_WIDTH = 1200;
-      const scale = Math.min(1, MAX_WIDTH / img.width);
-      canvas.width = img.width * scale;
-      canvas.height = img.height * scale;
-      const ctx = canvas.getContext('2d')!;
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      const compressed = canvas.toDataURL('image/jpeg', 0.8);
+    try {
+      const compressed = await compressReceiptImage(file);
       setImagePreview(compressed);
-      URL.revokeObjectURL(objectUrl);
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(objectUrl);
+    } catch {
       setFormError('Could not read photo. Please take another photo.');
-    };
-    img.src = objectUrl;
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
