@@ -15,7 +15,6 @@ import {
   Receipt,
   ChevronDown,
   ChevronUp,
-  ShieldAlert,
 } from 'lucide-react';
 import { db } from '@/lib/db/dexie';
 import { Button } from '@/components/ui/button';
@@ -23,6 +22,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useDriver } from '@/contexts/DriverContext';
 import { useToast } from '@/components/ui/ToastProvider';
+import { DriverFormAlert } from '@/components/driver/DriverFormAlert';
+import { formatSar } from '@/lib/format';
 import { compressReceiptImage } from '@/lib/media/compressImage';
 import {
   QUICK_EXPENSE_CATEGORIES,
@@ -56,6 +57,7 @@ export default function AddRidePage() {
   const [addingPayer, setAddingPayer] = useState(false);
   const [newPayerName, setNewPayerName] = useState('');
   const [voucherReference, setVoucherReference] = useState('');
+  const [collectionMode, setCollectionMode] = useState<'office' | 'driver'>('office');
   const [notes, setNotes] = useState('');
 
   // Optional ride expense (with mandatory receipt when enabled)
@@ -204,6 +206,7 @@ export default function AddRidePage() {
         voucherReference: revenueType === 'VOUCHER' ? voucherReference.trim() || undefined : undefined,
         route: trimmedRoute,
         notes: notes.trim() || undefined,
+        collectionMode: revenueType === 'VOUCHER' ? collectionMode : undefined,
         evidenceImageBase64: imagePreview || undefined,
         driverId,
         vehicleId: vehicleId ?? undefined,
@@ -245,10 +248,26 @@ export default function AddRidePage() {
       });
 
       import('@/lib/sync/sync-engine').then(({ runSync }) => runSync()).catch(() => {});
-      toast.success(linkedExpense ? 'Ride & expense saved' : 'Ride saved');
+      const offlineTag =
+        typeof navigator !== 'undefined' && !navigator.onLine ? ' · Saved on phone' : '';
+      const rideLabel =
+        revenueType === 'CASH'
+          ? 'Cash'
+          : `${resolvedPayerName || 'Voucher'}${collectionMode === 'office' ? ' (Office collects)' : ''}`;
+      if (linkedExpense) {
+        toast.success(
+          'Ride & Expense Saved',
+          `${formatSar(amountNum)} (${rideLabel}) + ${formatSar(expAmountNum)} ${expCategory}${offlineTag}`
+        );
+      } else {
+        toast.success(
+          'Ride Saved',
+          `${formatSar(amountNum)} · ${rideLabel}${trimmedRoute ? ` · ${trimmedRoute}` : ''}${offlineTag}`
+        );
+      }
       router.push('/driver');
     } catch {
-      toast.error('Could not save ride');
+      toast.error('Could Not Save Ride', 'Please check your entries and try again.');
       setIsSubmitting(false);
     }
   };
@@ -414,6 +433,42 @@ export default function AddRidePage() {
                   onChange={(e) => setVoucherReference(e.target.value)}
                   className="h-12 rounded-xl"
                 />
+              </div>
+
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold text-ink-soft block">
+                  Who collects this voucher?
+                </Label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCollectionMode('office')}
+                    className={`p-3 rounded-xl border-2 text-left cursor-pointer ${
+                      collectionMode === 'office'
+                        ? 'border-navy bg-navy text-white'
+                        : 'border-line bg-canvas text-ink-soft hover:border-navy/40'
+                    }`}
+                  >
+                    <p className="text-xs font-bold">Office Collects</p>
+                    <p className={`text-[10px] mt-0.5 ${collectionMode === 'office' ? 'text-white/80' : 'text-ink-soft'}`}>
+                      Company pays office
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCollectionMode('driver')}
+                    className={`p-3 rounded-xl border-2 text-left cursor-pointer ${
+                      collectionMode === 'driver'
+                        ? 'border-navy bg-navy text-white'
+                        : 'border-line bg-canvas text-ink-soft hover:border-navy/40'
+                    }`}
+                  >
+                    <p className="text-xs font-bold">I Collect Cash</p>
+                    <p className={`text-[10px] mt-0.5 ${collectionMode === 'driver' ? 'text-white/80' : 'text-ink-soft'}`}>
+                      Customer pays me
+                    </p>
+                  </button>
+                </div>
               </div>
             </section>
           )}
@@ -653,12 +708,7 @@ export default function AddRidePage() {
             </div>
           </section>
 
-          {formError && (
-            <div className="flex items-center gap-2 p-3 rounded-xl bg-danger/10 border border-danger/25 text-danger text-sm font-medium">
-              <ShieldAlert className="h-4 w-4 shrink-0" />
-              {formError}
-            </div>
-          )}
+          <DriverFormAlert message={formError} />
 
           <Button
             type="submit"

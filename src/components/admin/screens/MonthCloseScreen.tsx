@@ -5,8 +5,9 @@ import Link from 'next/link';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { AlertCircle, ArrowRight, CheckCircle2, Circle, Lock, RotateCcw } from 'lucide-react';
+import { AlertCircle, ArrowRight, Building2, CheckCircle2, Circle, Lock, RotateCcw } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { refreshAdminCounts } from '@/lib/data/adminCounts';
 import { currentMonth, monthLabel, previousMonth } from '@/lib/data/settlements';
 import { formatAmount } from '@/lib/format';
 
@@ -28,12 +29,29 @@ interface CloseStatus {
   close_note: string | null;
 }
 
+interface CompanyVoucherSummary {
+  payer_id: string | null;
+  payer_name: string;
+  count: number;
+  office_flagged_count: number;
+  total: number;
+}
+
 const fmt = formatAmount;
 
-async function fetchStatus(month: string): Promise<CloseStatus> {
-  const { data, error } = await createClient().rpc('get_month_close_status', { p_month: `${month}-01` });
-  if (error) throw new Error(error.message);
-  return data as CloseStatus;
+async function fetchStatus(month: string): Promise<{ status: CloseStatus; companyVouchers: CompanyVoucherSummary[] }> {
+  const supabase = createClient();
+  const [statusRes, vouchersRes] = await Promise.all([
+    supabase.rpc('get_month_close_status', { p_month: `${month}-01` }),
+    supabase.rpc('get_month_company_vouchers', { p_month: `${month}-01` }),
+  ]);
+  if (statusRes.error) throw new Error(statusRes.error.message);
+  return {
+    status: statusRes.data as CloseStatus,
+    companyVouchers: !vouchersRes.error && Array.isArray(vouchersRes.data)
+      ? (vouchersRes.data as CompanyVoucherSummary[])
+      : [],
+  };
 }
 
 function Step({ n, title, done, href, action, children }: {
@@ -60,6 +78,8 @@ function Step({ n, title, done, href, action, children }: {
 export default function MonthClosePage() {
   const [month, setMonth] = useState(previousMonth());
   const [status, setStatus] = useState<CloseStatus | null>(null);
+  const [companyVouchers, setCompanyVouchers] = useState<CompanyVoucherSummary[]>([]);
+  const [collectingCompanyKey, setCollectingCompanyKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,7 +89,9 @@ export default function MonthClosePage() {
 
   const reload = useCallback(async (m: string) => {
     try {
-      setStatus(await fetchStatus(m));
+      const res = await fetchStatus(m);
+      setStatus(res.status);
+      setCompanyVouchers(res.companyVouchers);
       setError(null);
     } catch (e) {
       setError((e as Error).message);
@@ -80,10 +102,55 @@ export default function MonthClosePage() {
   useEffect(() => {
     let current = true;
     fetchStatus(month)
-      .then(s => { if (current) { setStatus(s); setError(null); setLoading(false); } })
-      .catch(e => { if (current) { setError((e as Error).message); setLoading(false); } });
-    return () => { current = false; };
+      .then((res) => {
+        if (current) {
+          setStatus(res.status);
+          setCompanyVouchers(res.companyVouchers);
+          setError(null);
+          setLoading(false);
+        }
+      })
+      .catch((e) => {
+        if (current) {
+          setError((e as Error).message);
+          setLoading(false);
+        }
+      });
+    return () => {
+      current = false;
+    };
   }, [month]);
+
+  const collectCompanyMonth = async (cv: CompanyVoucherSummary) => {
+    if (!status) return;
+    const key = cv.payer_id ?? cv.payer_name;
+    setCollectingCompanyKey(key);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch('/api/admin/collect-company-vouchers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          payerId: cv.payer_id,
+          payerName: cv.payer_name,
+          from: status.period_start,
+          to: status.period_end,
+        }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body?.message ?? 'Could not mark company vouchers collected.');
+      refreshAdminCounts();
+      setNotice(
+        `${cv.payer_name}: ${body.collected ?? cv.count} voucher(s) (SAR ${fmt(cv.total)}) collected by Office.`
+      );
+      await reload(month);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not mark company vouchers collected.');
+    } finally {
+      setCollectingCompanyKey(null);
+    }
+  };
 
   const changeMonth = (m: string) => {
     if (!m || m === month) return;
@@ -154,6 +221,55 @@ export default function MonthClosePage() {
             <p>Driver/company expenses to review: <b>{s.expenses_to_review.count}</b>{s.expenses_to_review.count > 0 && ` (SAR ${fmt(s.expenses_to_review.amount)})`}
               {s.expenses_to_review.count > 0 && <Link href="/admin/inbox?tab=expenses" className="text-navy dark:text-gold ml-2">Expense Review</Link>}</p>
           </Step>
+
+          <Card className="rounded-xl border-zinc-200 dark:border-zinc-800">
+            <CardContent className="p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Building2 className="h-5 w-5 text-navy dark:text-gold shrink-0" />
+                  <span className="font-bold">Company Vouchers to Collect (Office)</span>
+                </div>
+                <Link href="/admin/vouchers" className="text-xs font-semibold text-navy dark:text-gold flex items-center gap-1">
+                  All Vouchers<ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+              {companyVouchers.length === 0 ? (
+                <p className="text-sm text-zinc-500">All vouchers for {monthLabel(month)} are collected.</p>
+              ) : (
+                <div className="divide-y divide-line">
+                  {companyVouchers.map((cv) => {
+                    const key = cv.payer_id ?? cv.payer_name;
+                    return (
+                      <div key={key} className="py-2.5 flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-ink">{cv.payer_name}</p>
+                          <p className="text-xs text-zinc-500">
+                            {cv.count} unpaid voucher{cv.count === 1 ? '' : 's'}
+                            {cv.office_flagged_count > 0 ? ` · ${cv.office_flagged_count} flagged for Office` : ''}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <span className="text-sm font-bold text-amber-600 tabular-nums">
+                            SAR {fmt(cv.total)}
+                          </span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={collectingCompanyKey === key}
+                            onClick={() => void collectCompanyMonth(cv)}
+                            className="h-8 px-3 text-xs bg-navy hover:bg-navy-deep text-white gap-1"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5 text-gold" />
+                            {collectingCompanyKey === key ? 'Collecting…' : 'Collect All (Office)'}
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </CardContent>
+          </Card>
 
           <Step n={1} title="Finalize vehicle payouts" href="/admin/month-end?tab=payouts" action="Salary Runs" done={vehiclesOpen.length === 0}>
             <p>{s.vehicles.length - vehiclesOpen.length} of {s.vehicles.length} finalized.</p>

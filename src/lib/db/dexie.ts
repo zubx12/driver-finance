@@ -40,6 +40,7 @@ export interface LocalRide extends SyncFields {
   voucherReference?: string;
   route?: string;
   notes?: string;
+  collectionMode?: 'undecided' | 'driver' | 'office';
   evidenceImageBase64?: string;
   createdAt: number;
 }

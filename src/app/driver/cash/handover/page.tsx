@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useDriver } from '@/contexts/DriverContext';
 import { useToast } from '@/components/ui/ToastProvider';
+import { formatSar } from '@/lib/format';
 
 const RECIPIENTS = ['Office Manager', 'Cashier', 'Supervisor', 'Other'] as const;
 
@@ -47,10 +48,13 @@ export default function CashHandoverPage() {
         createdAt: Date.now(),
       });
       import('@/lib/sync/sync-engine').then(({ runSync }) => runSync()).catch(() => {});
-      toast.success('Handover saved');
+      toast.success(
+        'Handover Recorded',
+        `${formatSar(amountNum)} · To ${handedTo} (waiting office confirm)`
+      );
       router.push('/driver/cash');
     } catch {
-      toast.error('Could not save handover');
+      toast.error('Could Not Save Handover', 'Please try again.');
       setIsSubmitting(false);
     }
   };

@@ -9,8 +9,9 @@ import { vouchersRangeCsv, type RangeRide } from '@/lib/data/dailyLedger';
 import { downloadCsv } from '@/lib/csv';
 import { useToast } from '@/components/ui/ToastProvider';
 import { extractErrorMessage } from '@/lib/http/apiError';
-import { addDays, riyadhToday } from '@/lib/dates';
+import { addDays, monthOf, riyadhToday } from '@/lib/dates';
 import { formatSar } from '@/lib/format';
+import { refreshAdminCounts } from '@/lib/data/adminCounts';
 import type {
   OutstandingPayerGroup as PayerGroup,
   OutstandingVehicleGroup as VehicleGroup,
@@ -49,8 +50,10 @@ export default function OutstandingPaymentsPage({
   const [payerFilter, setPayerFilter] = useState<string>('all');
   const [fromDate, setFromDate] = useState<string>('');
   const [toDate, setToDate] = useState<string>('');
+  const [monthValue, setMonthValue] = useState<string>('');
   const [loading, setLoading] = useState(!initialData);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [collectingPayerId, setCollectingPayerId] = useState<string | null>(null);
   const [expandedPayer, setExpandedPayer] = useState<string | null>(null);
   const [view, setView] = useState<'payer' | 'vehicle' | 'all'>('payer');
 
@@ -184,27 +187,31 @@ export default function OutstandingPaymentsPage({
       .filter((r) => r.payment_status !== 'Collected')
       .map((r) => r.id);
     if (unpaidIds.length === 0) return;
+    setCollectingPayerId(payerGroup.payer_id);
     try {
-      const supabase = createClient();
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      const { error } = await supabase
-        .from('rides')
-        .update({
-          payment_status: 'Collected',
-          collected_by: session?.user?.id ?? null,
-          collected_by_name: 'Admin',
-          collected_by_role: 'admin',
-          collected_at: new Date().toISOString(),
-        })
-        .in('id', unpaidIds);
-      if (error) throw new Error(extractErrorMessage(error, 'Could not mark vouchers collected.'));
+      const res = await fetch('/api/admin/collect-company-vouchers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          payerId: payerGroup.payer_id,
+          payerName: payerGroup.payer_name,
+          from: fromDate || null,
+          to: toDate || null,
+        }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body?.message ?? 'Could not mark vouchers collected.');
       voucherCache.clear();
+      refreshAdminCounts();
       await load({ force: true });
-      toast.success(`Marked ${unpaidIds.length} voucher${unpaidIds.length === 1 ? '' : 's'} collected for ${payerGroup.payer_name}`);
+      toast.success(
+        `Collected ${body.collected ?? unpaidIds.length} voucher${unpaidIds.length === 1 ? '' : 's'} by Office`,
+        `${payerGroup.payer_name} · ${formatSar(payerGroup.total)}`
+      );
     } catch (err) {
       toast.error(extractErrorMessage(err, 'Could not mark vouchers collected.'));
+    } finally {
+      setCollectingPayerId(null);
     }
   };
 
@@ -368,6 +375,28 @@ export default function OutstandingPaymentsPage({
             </select>
           </label>
           <label className="flex items-center gap-1.5 text-xs font-medium text-ink-soft">
+            <span>Month</span>
+            <input
+              type="month"
+              value={monthValue}
+              max={today.slice(0, 7)}
+              onChange={(e) => {
+                const m = e.target.value;
+                setLoading(true);
+                setMonthValue(m);
+                if (!m) {
+                  setFromDate('');
+                  setToDate('');
+                } else {
+                  const bounds = monthOf(`${m}-01`);
+                  setFromDate(bounds.start);
+                  setToDate(bounds.end > today ? today : bounds.end);
+                }
+              }}
+              className="h-9 px-2.5 rounded-lg border border-line bg-surface text-xs font-semibold text-ink tabular-nums"
+            />
+          </label>
+          <label className="flex items-center gap-1.5 text-xs font-medium text-ink-soft">
             <span>From</span>
             <input
               type="date"
@@ -375,6 +404,7 @@ export default function OutstandingPaymentsPage({
               max={today}
               onChange={(e) => {
                 setLoading(true);
+                setMonthValue('');
                 setFromDate(e.target.value);
               }}
               className="h-9 px-2.5 rounded-lg border border-line bg-surface text-xs font-semibold text-ink tabular-nums"
@@ -389,6 +419,7 @@ export default function OutstandingPaymentsPage({
               max={today}
               onChange={(e) => {
                 setLoading(true);
+                setMonthValue('');
                 setToDate(e.target.value);
               }}
               className="h-9 px-2.5 rounded-lg border border-line bg-surface text-xs font-semibold text-ink tabular-nums"
@@ -476,30 +507,62 @@ export default function OutstandingPaymentsPage({
               <div className="space-y-3">
                 {byPayer.map((group) => {
                   const isExpanded = expandedPayer === group.payer_id;
-                  const unpaidCount = group.rides.filter((r) => r.payment_status !== 'Collected').length;
+                  const unpaidRides = group.rides.filter((r) => r.payment_status !== 'Collected');
+                  const unpaidCount = unpaidRides.length;
+                  const officeFlaggedCount = unpaidRides.filter(
+                    (r) => r.collection_mode === 'office'
+                  ).length;
                   return (
                     <Card key={group.payer_id} className="border-zinc-200 dark:border-zinc-800 overflow-hidden">
-                      <button
-                        type="button"
-                        onClick={() => setExpandedPayer(isExpanded ? null : group.payer_id)}
-                        className="w-full flex items-center justify-between px-6 py-4 hover:bg-zinc-50/50 dark:hover:bg-zinc-900/30 text-left"
-                      >
-                        <div className="flex items-center gap-3">
-                          <div className="h-10 w-10 rounded-full bg-navy/10 dark:bg-slate-800 flex items-center justify-center">
+                      <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 hover:bg-zinc-50/50 dark:hover:bg-zinc-900/30">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedPayer(isExpanded ? null : group.payer_id)}
+                          className="flex items-center gap-3 text-left flex-1 min-w-0 cursor-pointer"
+                        >
+                          <div className="h-10 w-10 rounded-full bg-navy/10 dark:bg-slate-800 flex items-center justify-center shrink-0">
                             <Building className="h-5 w-5 text-navy dark:text-gold" />
                           </div>
-                          <div>
-                            <p className="font-semibold text-base">{group.payer_name}</p>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <p className="font-semibold text-base truncate">{group.payer_name}</p>
+                              {officeFlaggedCount > 0 && (
+                                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-navy/10 text-navy dark:text-gold">
+                                  {officeFlaggedCount} Office Collects
+                                </span>
+                              )}
+                            </div>
                             <p className="text-xs text-zinc-500">
                               {group.count} voucher{group.count !== 1 ? 's' : ''}
                             </p>
                           </div>
-                        </div>
-                        <div className="flex items-center gap-3">
+                        </button>
+                        <div className="flex items-center gap-3 shrink-0">
+                          {unpaidCount > 0 && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={collectingPayerId === group.payer_id}
+                              onClick={() => void markPayerCollected(group)}
+                              className="h-8 px-3 text-xs gap-1 bg-navy hover:bg-navy-deep text-white print:hidden"
+                            >
+                              <CheckCircle className="h-3.5 w-3.5 text-gold" />
+                              {collectingPayerId === group.payer_id
+                                ? 'Collecting…'
+                                : `Collect All (${unpaidCount})`}
+                            </Button>
+                          )}
                           <span className="text-lg font-bold text-amber-600 tabular-nums">{formatSar(group.total)}</span>
-                          {isExpanded ? <ChevronDown className="h-4 w-4 text-zinc-400" /> : <ChevronRight className="h-4 w-4 text-zinc-400" />}
+                          <button
+                            type="button"
+                            aria-label="Toggle details"
+                            onClick={() => setExpandedPayer(isExpanded ? null : group.payer_id)}
+                            className="p-1 text-zinc-400 cursor-pointer"
+                          >
+                            {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                          </button>
                         </div>
-                      </button>
+                      </div>
 
                       {isExpanded && (
                         <div className="border-t border-zinc-100 dark:border-zinc-800">
@@ -514,6 +577,11 @@ export default function OutstandingPaymentsPage({
                                     <p className="text-xs text-zinc-500">
                                       {formatDate(ride.ride_date)} · {ride.vehicle_plate}
                                       {ride.reference ? ` · Ref: ${ride.reference}` : ''}
+                                      {ride.collection_mode === 'office' && !isCollected && (
+                                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-navy/10 text-navy dark:text-gold font-semibold">
+                                          Office collects
+                                        </span>
+                                      )}
                                       {!isCollected && daysDiff > 30 && (
                                         <span className="ml-1 text-rose-500 font-medium">({daysDiff}d overdue)</span>
                                       )}

@@ -121,6 +121,7 @@ export interface VoucherRideItem {
   reference: string | null;
   route?: string | null;
   payment_status: string;
+  collection_mode?: string | null;
   payer_id: string | null;
   payer_name: string;
   driver_id: string;

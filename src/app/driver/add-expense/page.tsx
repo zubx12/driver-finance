@@ -3,14 +3,7 @@
 import { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import {
-  ArrowLeft,
-  Camera,
-  CheckCircle2,
-  Image as ImageIcon,
-  Calendar,
-  ShieldAlert,
-} from 'lucide-react';
+import { ArrowLeft, Calendar, Camera, CheckCircle2, Image as ImageIcon } from 'lucide-react';
 import { addDays, riyadhToday } from '@/lib/dates';
 import { useDriver } from '@/contexts/DriverContext';
 import { db } from '@/lib/db/dexie';
@@ -18,6 +11,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/components/ui/ToastProvider';
+import { DriverFormAlert } from '@/components/driver/DriverFormAlert';
+import { formatSar } from '@/lib/format';
 import { compressReceiptImage } from '@/lib/media/compressImage';
 import {
   QUICK_EXPENSE_CATEGORIES as QUICK_CATEGORIES,
@@ -112,10 +107,15 @@ export default function AddExpensePage() {
 
       await db.expenses.add(expense);
       import('@/lib/sync/sync-engine').then(({ runSync }) => runSync()).catch(() => {});
-      toast.success('Expense saved');
+      const offlineNote =
+        typeof navigator !== 'undefined' && !navigator.onLine ? ' · Saved on phone' : '';
+      toast.success(
+        'Expense Saved',
+        `${formatSar(amountNum)} · ${category} (Receipt attached)${offlineNote}`
+      );
       router.push('/driver');
     } catch {
-      toast.error('Could not save expense');
+      toast.error('Could Not Save Expense', 'Please try again.');
       setIsSubmitting(false);
     }
   };
@@ -331,15 +331,7 @@ export default function AddExpensePage() {
             )}
           </section>
 
-          {formError && (
-            <div
-              role="alert"
-              className="flex items-center gap-2.5 rounded-xl border border-danger/30 bg-danger/10 p-3.5 text-sm font-semibold text-danger"
-            >
-              <ShieldAlert className="h-5 w-5 shrink-0" />
-              <span>{formError}</span>
-            </div>
-          )}
+          <DriverFormAlert message={formError} />
 
           <Button
             type="submit"

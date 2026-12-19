@@ -28,7 +28,7 @@ export async function hydrateFromServer(driverId: string): Promise<{ rides: numb
     refreshPayers(),
     supabase
       .from('rides')
-      .select('id, ride_date, amount, payment_method, payment_status, vehicle_id, payer_id, payer_name, reference, route, notes, created_at')
+      .select('id, ride_date, amount, payment_method, payment_status, collection_mode, vehicle_id, payer_id, payer_name, reference, route, notes, created_at')
       .eq('driver_id', driverId)
       .gte('ride_date', monthStart)
       .lte('ride_date', today),
@@ -54,6 +54,7 @@ export async function hydrateFromServer(driverId: string): Promise<{ rides: numb
     voucherReference: r.reference ?? undefined,
     route: r.route ?? undefined,
     notes: r.notes ?? undefined,
+    collectionMode: (r.collection_mode as LocalRide['collectionMode']) ?? undefined,
     driverId,
     syncStatus: 'synced',
     createdAt: r.created_at ? new Date(r.created_at).getTime() : Date.now(),
@@ -108,7 +109,7 @@ export async function refreshPaymentStatuses(driverId: string): Promise<number> 
 
   const { data: serverRides } = await supabase
     .from('rides')
-    .select('id, payment_status')
+    .select('id, payment_status, collection_mode')
     .eq('driver_id', driverId)
     .eq('payment_method', 'Voucher')
     .gte('ride_date', since);
@@ -120,8 +121,16 @@ export async function refreshPaymentStatuses(driverId: string): Promise<number> 
     // Current app versions use the server id; older ones prefixed it with srv-.
     for (const localId of [sr.id, `srv-${sr.id}`]) {
       const localRide = await db.rides.get(localId);
-      if (localRide && localRide.syncStatus === 'synced' && localRide.paymentStatus !== sr.payment_status) {
-        await db.rides.update(localId, { paymentStatus: sr.payment_status as LocalRide['paymentStatus'] });
+      const nextMode = (sr.collection_mode as LocalRide['collectionMode']) ?? undefined;
+      if (
+        localRide &&
+        localRide.syncStatus === 'synced' &&
+        (localRide.paymentStatus !== sr.payment_status || localRide.collectionMode !== nextMode)
+      ) {
+        await db.rides.update(localId, {
+          paymentStatus: sr.payment_status as LocalRide['paymentStatus'],
+          collectionMode: nextMode,
+        });
         updated++;
       }
     }

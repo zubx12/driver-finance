@@ -119,9 +119,11 @@ export function CorrectionRequestModal({
         )}
 
         {stage === 'error' && (
-          <div className="text-center py-4 space-y-2">
-            <p className="text-rose-600 font-medium">Submission failed</p>
-            <p className="text-sm text-zinc-400">Please check your connection and try again.</p>
+          <div className="rounded-2xl border border-danger/30 bg-red-50 dark:bg-red-950/30 p-4 text-center space-y-3">
+            <p className="text-sm font-bold text-danger">Could Not Send Request</p>
+            <p className="text-xs font-medium text-ink-soft">
+              Please check your internet connection and tap Retry.
+            </p>
             <Button variant="outline" onClick={() => setStage('form')} className="rounded-xl">
               Retry
             </Button>

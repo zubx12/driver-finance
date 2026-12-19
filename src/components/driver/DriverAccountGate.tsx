@@ -8,6 +8,7 @@ import { clearDriverProfileCache, useDriver } from '@/contexts/DriverContext';
 import { DriverLoadingScreen } from '@/components/driver/DriverLoadingScreen';
 import { formatSar } from '@/lib/format';
 import { useToast } from '@/components/ui/ToastProvider';
+import { friendlyDriverError } from '@/lib/driver/friendlyError';
 
 // Driver leaving + First-Login Work & Settlement Agreement:
 // - Left (or not linked): account closed screen.
@@ -94,12 +95,12 @@ function FirstLoginAgreementScreen() {
         p_version: agreementVersion,
       });
       if (rpcErr) throw new Error(rpcErr.message);
-      toast.success('Work agreement accepted');
+      toast.success('Work Agreement Accepted', 'Your account is ready.');
       reload();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Could not save agreement acceptance.';
+      const msg = friendlyDriverError(e, 'Could not save agreement acceptance.');
       setError(msg);
-      toast.error(msg);
+      toast.error('Agreement Not Saved', msg);
       setSubmitting(false);
     }
   };

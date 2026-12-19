@@ -22,6 +22,7 @@ import { db, type LocalExpense, type LocalRide, type SyncStatus } from '@/lib/db
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { CorrectionRequestModal } from '@/components/driver/CorrectionRequestModal';
+import { VoucherCollectModal } from '@/components/driver/VoucherCollectModal';
 import { SkeletonCard, EmptyState } from '@/components/ui/skeleton-card';
 import { createClient } from '@/lib/supabase/client';
 import { retryEntry, discardEntry } from '@/lib/data/syncQueue';
@@ -30,6 +31,7 @@ import { useMyExpenses, useMyRides } from '@/lib/db/use-my-entries';
 import { formatSar } from '@/lib/format';
 import { addDays, riyadhToday } from '@/lib/dates';
 import { useToast } from '@/components/ui/ToastProvider';
+import { friendlyDriverError } from '@/lib/driver/friendlyError';
 
 const serverId = (id: string) => id.replace(/^srv-/, '');
 
@@ -116,7 +118,10 @@ function DriverHistoryContent() {
   const [typeFilter, setTypeFilter] = useState<TypeFilter>(initialType);
   const [customerFilter, setCustomerFilter] = useState<string>('ALL');
   const [showCustomerPicker, setShowCustomerPicker] = useState(false);
-  const [collectingId, setCollectingId] = useState<string | null>(null);
+  const [receivingTarget, setReceivingTarget] = useState<{
+    ride: LocalRide;
+    companyName?: string;
+  } | null>(null);
   const [selectedExpenseId, setSelectedExpenseId] = useState<string | null>(null);
   const [correctionTarget, setCorrectionTarget] = useState<{
     type: 'ride' | 'expense';
@@ -163,30 +168,17 @@ function DriverHistoryContent() {
         .eq('id', serverId(id))
         .select('id');
       if (error || !data?.length) {
-        toast.error(error?.message ?? 'Cannot edit old entries. Tap Ask Fix instead.');
+        toast.error(
+          'Could Not Update',
+          friendlyDriverError(error, 'Old entries are locked. Tap the flag icon to ask the office.')
+        );
         return;
       }
     }
 
     if (type === 'ride') await db.rides.update(id, { amount: newAmount });
     else await db.expenses.update(id, { amount: newAmount });
-    toast.success('Updated');
-  };
-
-  const markVoucherCollected = async (rideId: string) => {
-    setCollectingId(rideId);
-    try {
-      const ride = await db.rides.get(rideId);
-      if (ride?.syncStatus === 'synced') {
-        const { error } = await createClient().rpc('collect_voucher', { p_ride_id: serverId(rideId) });
-        if (error) throw new Error(error.message);
-      }
-      await db.rides.update(rideId, { paymentStatus: 'Collected' });
-      toast.success('Marked as paid');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not mark as paid');
-    }
-    setCollectingId(null);
+    toast.success('Amount Updated', formatSar(newAmount));
   };
 
   const monthStart = `${todayStr.slice(0, 7)}-01`;
@@ -287,6 +279,12 @@ function DriverHistoryContent() {
           onClose={() => setCorrectionTarget(null)}
         />
       )}
+
+      <VoucherCollectModal
+        ride={receivingTarget?.ride ?? null}
+        companyName={receivingTarget?.companyName}
+        onClose={() => setReceivingTarget(null)}
+      />
 
       {/* Expense Details Modal */}
       {selectedExpense && (
@@ -623,16 +621,27 @@ function DriverHistoryContent() {
 
                             <div className="flex items-center gap-2 shrink-0">
                               {isUnpaidVoucher ? (
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  className="h-8 px-2.5 text-xs font-bold text-success border-success/40 hover:bg-success/10"
-                                  disabled={collectingId === ride.id}
-                                  onClick={() => markVoucherCollected(ride.id)}
-                                >
-                                  {collectingId === ride.id ? '…' : 'Mark Paid'}
-                                </Button>
+                                <div className="flex items-center gap-1.5">
+                                  {ride.collectionMode === 'office' && (
+                                    <span className="text-[11px] font-bold px-2 py-1 rounded-full bg-navy/10 text-navy dark:text-gold">
+                                      Office
+                                    </span>
+                                  )}
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-8 px-2.5 text-xs font-bold text-navy dark:text-gold border-navy/30 hover:bg-navy/5"
+                                    onClick={() =>
+                                      setReceivingTarget({
+                                        ride,
+                                        companyName: payer || undefined,
+                                      })
+                                    }
+                                  >
+                                    Receive
+                                  </Button>
+                                </div>
                               ) : ride.syncStatus === 'synced' ? (
                                 <span
                                   className={`text-xs font-bold px-2.5 py-1 rounded-full ${

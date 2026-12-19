@@ -15,13 +15,14 @@ type ToastKind = 'success' | 'error' | 'info';
 interface ToastItem {
   id: number;
   kind: ToastKind;
-  message: string;
+  title: string;
+  detail?: string;
 }
 
 interface ToastApi {
-  success: (message: string) => void;
-  error: (message: string) => void;
-  info: (message: string) => void;
+  success: (title: string, detail?: string) => void;
+  error: (title: string, detail?: string) => void;
+  info: (title: string, detail?: string) => void;
 }
 
 const noop = () => {};
@@ -41,21 +42,29 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const push = useCallback(
-    (kind: ToastKind, message: string) => {
-      const trimmed = message.trim();
-      if (!trimmed) return;
+    (kind: ToastKind, title: string, detail?: string) => {
+      const cleanTitle = title.trim();
+      const cleanDetail = detail?.trim() || undefined;
+      if (!cleanTitle) return;
       const id = nextId++;
       setItems((curr) => {
-        if (curr.some((t) => t.kind === kind && t.message === trimmed)) {
+        if (
+          curr.some(
+            (t) =>
+              t.kind === kind &&
+              t.title === cleanTitle &&
+              t.detail === cleanDetail
+          )
+        ) {
           return curr;
         }
-        return [...curr.slice(-2), { id, kind, message: trimmed }];
+        return [...curr.slice(-2), { id, kind, title: cleanTitle, detail: cleanDetail }];
       });
-      // Errors stay until manually closed so users never miss a failure.
+      // Errors stay until manually dismissed so users never miss a failure.
       if (kind !== 'error') {
         setTimeout(() => {
           dismiss(id);
-        }, 3500);
+        }, 3800);
       }
     },
     [dismiss]
@@ -63,9 +72,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const api = useMemo<ToastApi>(
     () => ({
-      success: (msg) => push('success', msg),
-      error: (msg) => push('error', msg),
-      info: (msg) => push('info', msg),
+      success: (title, detail) => push('success', title, detail),
+      error: (title, detail) => push('error', title, detail),
+      info: (title, detail) => push('info', title, detail),
     }),
     [push]
   );
@@ -75,7 +84,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       {items.length > 0 && (
         <div
-          className="fixed bottom-20 sm:bottom-4 right-4 left-4 sm:left-auto sm:w-96 z-[100] space-y-2 pointer-events-none print:hidden"
+          className="fixed top-3 inset-x-3 pt-safe sm:top-auto sm:left-auto sm:bottom-4 sm:right-4 sm:w-96 z-[110] space-y-2 pointer-events-none print:hidden"
           aria-live="polite"
         >
           {items.map((t) => {
@@ -85,27 +94,48 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               <div
                 key={t.id}
                 role={isError ? 'alert' : 'status'}
-                className={`pointer-events-auto flex items-start gap-2.5 rounded-xl border px-4 py-3 shadow-lg text-sm ${
+                className={`pointer-events-auto flex items-start gap-3 rounded-2xl border border-line border-l-4 bg-surface dark:bg-zinc-900 p-3.5 shadow-xl ${
                   isError
-                    ? 'border-red-300 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-100'
+                    ? 'border-l-danger'
                     : isSuccess
-                      ? 'border-emerald-300 bg-emerald-50 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100'
-                      : 'border-line bg-surface text-ink'
+                    ? 'border-l-success'
+                    : 'border-l-navy dark:border-l-gold'
                 }`}
               >
-                {isError ? (
-                  <AlertCircle className="h-4 w-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
-                ) : isSuccess ? (
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                ) : (
-                  <Info className="h-4 w-4 text-navy dark:text-gold shrink-0 mt-0.5" />
-                )}
-                <p className="flex-1 text-xs sm:text-sm font-medium leading-snug">{t.message}</p>
+                <div
+                  className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 ${
+                    isError
+                      ? 'bg-danger/15 text-danger'
+                      : isSuccess
+                      ? 'bg-success/15 text-success'
+                      : 'bg-navy/10 text-navy dark:bg-gold/15 dark:text-gold'
+                  }`}
+                >
+                  {isError ? (
+                    <AlertCircle className="h-5 w-5" strokeWidth={2.2} />
+                  ) : isSuccess ? (
+                    <CheckCircle2 className="h-5 w-5" strokeWidth={2.2} />
+                  ) : (
+                    <Info className="h-5 w-5" strokeWidth={2.2} />
+                  )}
+                </div>
+
+                <div className="min-w-0 flex-1 pt-0.5">
+                  <p className="text-sm font-bold text-ink dark:text-white leading-tight">
+                    {t.title}
+                  </p>
+                  {t.detail && (
+                    <p className="text-xs font-medium text-ink-soft dark:text-zinc-300 mt-0.5 leading-snug tabular-nums">
+                      {t.detail}
+                    </p>
+                  )}
+                </div>
+
                 <button
                   type="button"
                   onClick={() => dismiss(t.id)}
                   aria-label="Dismiss notification"
-                  className="rounded p-0.5 opacity-70 hover:opacity-100 shrink-0"
+                  className="h-9 w-9 -mr-1 -mt-0.5 rounded-xl flex items-center justify-center text-ink-soft hover:text-ink hover:bg-canvas shrink-0 cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>

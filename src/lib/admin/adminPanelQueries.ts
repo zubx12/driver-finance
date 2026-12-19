@@ -344,6 +344,7 @@ interface RawVoucherRideQueryRow {
   reference: string | null;
   route: string | null;
   payment_status: string;
+  collection_mode: string | null;
   payer_id: string | null;
   payer_name: string | null;
   driver_id: string;
@@ -366,7 +367,7 @@ export async function fetchOutstandingVouchers(opts?: {
   let query = admin
     .from('rides')
     .select(
-      'id, ride_date, amount, reference, route, payment_status, payer_id, payer_name, driver_id, vehicle_id, drivers(name), vehicles(plate_number, make, model), payers(name)'
+      'id, ride_date, amount, reference, route, payment_status, collection_mode, payer_id, payer_name, driver_id, vehicle_id, drivers(name), vehicles(plate_number, make, model), payers(name)'
     )
     .eq('payment_method', 'Voucher')
     .order('ride_date', { ascending: true });
@@ -395,6 +396,7 @@ export async function fetchOutstandingVouchers(opts?: {
       reference: r.reference,
       route: r.route ?? null,
       payment_status: r.payment_status,
+      collection_mode: r.collection_mode ?? null,
       payer_id: r.payer_id,
       payer_name: r.payers?.name ?? (r.payer_name?.trim() || 'Unknown Payer'),
       driver_id: r.driver_id,
