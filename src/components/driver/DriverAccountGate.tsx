@@ -4,7 +4,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Car, CheckCircle2, DoorClosed, FileCheck2, Info } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { createClient } from '@/lib/supabase/client';
-import { useDriver } from '@/contexts/DriverContext';
+import { clearDriverProfileCache, useDriver } from '@/contexts/DriverContext';
+import { DriverLoadingScreen } from '@/components/driver/DriverLoadingScreen';
 import { formatSar } from '@/lib/format';
 import { useToast } from '@/components/ui/ToastProvider';
 
@@ -224,7 +225,11 @@ export function DriverAccountGate({ children }: { children: ReactNode }) {
     agreementVersion,
   } = useDriver();
 
-  if (!loading && accountClosed) {
+  if (loading) {
+    return <DriverLoadingScreen />;
+  }
+
+  if (accountClosed) {
     return (
       <div className="flex flex-col items-center justify-center text-center gap-3 px-6 py-24">
         <DoorClosed className="h-10 w-10 text-zinc-400" />
@@ -235,8 +240,9 @@ export function DriverAccountGate({ children }: { children: ReactNode }) {
         <Button
           variant="outline"
           onClick={async () => {
+            clearDriverProfileCache();
             await createClient().auth.signOut();
-            window.location.href = '/login';
+            window.location.href = '/login/driver';
           }}
         >
           Sign out
@@ -246,7 +252,6 @@ export function DriverAccountGate({ children }: { children: ReactNode }) {
   }
 
   const needsAgreement =
-    !loading &&
     Boolean(driverId) &&
     status !== 'Left' &&
     (!agreementAcceptedAt || (agreementAcceptedVersion ?? 0) < agreementVersion);
@@ -257,7 +262,7 @@ export function DriverAccountGate({ children }: { children: ReactNode }) {
 
   return (
     <>
-      {!loading && status === 'Leaving' && driverId && <LeavingBanner driverId={driverId} />}
+      {status === 'Leaving' && driverId && <LeavingBanner driverId={driverId} />}
       {children}
     </>
   );

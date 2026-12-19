@@ -1,7 +1,8 @@
 'use client';
 
 import { Car, Percent, DollarSign, Gift, LogOut, IdCard, Phone, FileCheck2 } from 'lucide-react';
-import { useDriver } from '@/contexts/DriverContext';
+import { clearDriverProfileCache, useDriver } from '@/contexts/DriverContext';
+import { DriverLoadingScreen } from '@/components/driver/DriverLoadingScreen';
 import { createClient } from '@/lib/supabase/client';
 import { db } from '@/lib/db/dexie';
 import { formatSar } from '@/lib/format';
@@ -46,11 +47,13 @@ export default function DriverProfilePage() {
       await db.rides.filter((r) => r.syncStatus !== 'synced' && !r.driverId).modify({ driverId });
       await db.expenses.filter((e) => e.syncStatus !== 'synced' && !e.driverId).modify({ driverId });
 
+      clearDriverProfileCache();
       await createClient().auth.signOut();
       await db.rides.where('syncStatus').equals('synced').delete();
       await db.expenses.where('syncStatus').equals('synced').delete();
     } else {
       if (!confirm('Sign out?')) return;
+      clearDriverProfileCache();
       await createClient().auth.signOut();
       await db.delete();
       await db.open();
@@ -68,7 +71,7 @@ export default function DriverProfilePage() {
     : '?';
 
   if (loading) {
-    return <div className="p-6 text-sm text-ink-soft">Loading…</div>;
+    return <DriverLoadingScreen />;
   }
 
   return (

@@ -14,18 +14,18 @@ import { addDays, riyadhToday } from '@/lib/dates';
 export async function hydrateFromServer(driverId: string): Promise<{ rides: number; expenses: number }> {
   const supabase = createClient();
 
-  await refreshPayers();
-
   // Already holding this driver's synced data (they have not signed out).
   const hasSyncedData = await db.rides.where('syncStatus').equals('synced').count();
   if (hasSyncedData > 0) {
+    void refreshPayers();
     return { rides: 0, expenses: 0 };
   }
 
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Riyadh' });
   const monthStart = `${today.slice(0, 7)}-01`;
 
-  const [{ data: serverRides, error: ridesError }, { data: serverExpenses, error: expensesError }] = await Promise.all([
+  const [, { data: serverRides, error: ridesError }, { data: serverExpenses, error: expensesError }] = await Promise.all([
+    refreshPayers(),
     supabase
       .from('rides')
       .select('id, ride_date, amount, payment_method, payment_status, vehicle_id, payer_id, reference, created_at')

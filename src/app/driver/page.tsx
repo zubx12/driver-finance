@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { useDriver } from '@/contexts/DriverContext';
+import { DriverLoadingScreen } from '@/components/driver/DriverLoadingScreen';
 import { useMyExpenses, useMyHandovers, useMyRides } from '@/lib/db/use-my-entries';
 import { createClient } from '@/lib/supabase/client';
 import { addDays, riyadhToday } from '@/lib/dates';
@@ -106,7 +107,7 @@ export default function DriverDashboard() {
   const firstName = driverName ? driverName.split(' ')[0] : 'Driver';
 
   if (loading) {
-    return <div className="p-6 text-sm text-ink-soft">Loading…</div>;
+    return <DriverLoadingScreen />;
   }
 
   return (
