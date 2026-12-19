@@ -7,6 +7,7 @@ import { Car, Shield, User, Key, ArrowRight, AlertCircle, Eye, EyeOff, HelpCircl
 import { createClient } from '@/lib/supabase/client';
 import { homePath } from '@/lib/auth/roles';
 import { LoginShell } from '@/components/auth/LoginShell';
+import { InstallAppButton } from '@/components/driver/InstallAppButton';
 
 const DOMAIN = 'driverfinance.internal';
 
@@ -154,6 +155,7 @@ export default function DriverLoginPage() {
       </form>
 
       <div className="mt-8 pt-6 border-t border-line space-y-4">
+        <InstallAppButton variant="compact" />
         <Link
           href="/login"
           className="w-full h-12 rounded-lg border border-line bg-canvas text-ink-soft font-medium text-sm flex items-center justify-center gap-2.5 hover:text-navy hover:border-navy/30"

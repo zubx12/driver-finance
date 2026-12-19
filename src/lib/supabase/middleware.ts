@@ -44,7 +44,7 @@ export async function updateSession(request: NextRequest) {
   // Unauthenticated users: redirect to login (except for login page itself and api routes)
   if (!user && !isAuthRoute && !isApiRoute) {
     const url = request.nextUrl.clone()
-    url.pathname = '/login'
+    url.pathname = pathname.startsWith('/driver') ? '/login/driver' : '/login'
     return NextResponse.redirect(url)
   }
 

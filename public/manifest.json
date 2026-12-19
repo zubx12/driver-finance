@@ -2,7 +2,7 @@
   "name": "Driver Finance",
   "short_name": "DriverFin",
   "description": "Driver revenue and expense tracker — SAR",
-  "start_url": "/login",
+  "start_url": "/driver",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",

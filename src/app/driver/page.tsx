@@ -17,6 +17,7 @@ import {
 import { Card, CardContent } from '@/components/ui/card';
 import { useDriver } from '@/contexts/DriverContext';
 import { DriverLoadingScreen } from '@/components/driver/DriverLoadingScreen';
+import { InstallAppButton } from '@/components/driver/InstallAppButton';
 import { useMyExpenses, useMyHandovers, useMyRides } from '@/lib/db/use-my-entries';
 import { addDays, riyadhToday } from '@/lib/dates';
 import { formatSar } from '@/lib/format';
@@ -331,6 +332,8 @@ export default function DriverDashboard() {
           </div>
         )}
       </section>
+
+      <InstallAppButton variant="card" />
     </div>
   );
 }
