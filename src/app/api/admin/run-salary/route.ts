@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { getAppRole } from '@/lib/auth/roles';
+import { isAdminRequest } from '@/lib/admin/fleetQueries';
 import { rpcErrorResponse } from '@/lib/supabase/rpc-error';
 
 /**
@@ -9,11 +9,10 @@ import { rpcErrorResponse } from '@/lib/supabase/rpc-error';
  * (run_salary_month, see docs/payout-rules.md); this route only forwards.
  */
 export async function POST(request: NextRequest) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user || getAppRole(user) !== 'admin') {
+  if (!(await isAdminRequest())) {
     return NextResponse.json({ message: 'Unauthorized' }, { status: 403 });
   }
+  const supabase = await createClient();
 
   const { month } = await request.json();
   if (typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {

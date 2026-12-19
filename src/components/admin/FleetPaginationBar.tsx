@@ -11,6 +11,7 @@ export function FleetPaginationBar({
   total,
   limit,
   noun,
+  disabled = false,
   onPageChange,
   onLimitChange,
 }: {
@@ -19,6 +20,7 @@ export function FleetPaginationBar({
   total: number;
   limit: number;
   noun: string;
+  disabled?: boolean;
   onPageChange: (nextPage: number) => void;
   onLimitChange: (nextLimit: number) => void;
 }) {
@@ -31,8 +33,9 @@ export function FleetPaginationBar({
             <button
               key={opt}
               type="button"
+              disabled={disabled}
               onClick={() => onLimitChange(opt)}
-              className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
+              className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer disabled:opacity-50 ${
                 limit === opt
                   ? 'bg-navy text-white'
                   : 'text-ink-soft hover:text-ink'
@@ -52,7 +55,7 @@ export function FleetPaginationBar({
           <Button
             variant="outline"
             size="sm"
-            disabled={page <= 1}
+            disabled={disabled || page <= 1}
             onClick={() => onPageChange(Math.max(1, page - 1))}
             className="gap-1.5 h-8"
           >
@@ -65,7 +68,7 @@ export function FleetPaginationBar({
           <Button
             variant="outline"
             size="sm"
-            disabled={page >= totalPages}
+            disabled={disabled || page >= totalPages}
             onClick={() => onPageChange(Math.min(totalPages, page + 1))}
             className="gap-1.5 h-8"
           >

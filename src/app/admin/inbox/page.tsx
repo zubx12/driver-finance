@@ -1,24 +1,60 @@
-'use client';
-
 import { Suspense } from 'react';
-import { TabHub } from '@/components/admin/TabHub';
-import { useAdminCounts } from '@/lib/data/adminCounts';
-import HandoversScreen from '@/components/admin/screens/HandoversScreen';
-import ExpenseReviewScreen from '@/components/admin/screens/ExpenseReviewScreen';
-import CorrectionsScreen from '@/components/admin/screens/CorrectionsScreen';
+import { isAdminRequest } from '@/lib/admin/fleetQueries';
+import {
+  DEFAULT_ADMIN_PAGE_LIMIT,
+  fetchCorrectionsData,
+  fetchExpensesReviewPage,
+  fetchHandoversPage,
+} from '@/lib/admin/adminPanelQueries';
+import { InboxClient } from '@/components/admin/screens/InboxClient';
 
-// Inbox: everything waiting for an office decision, one tab per kind.
-function Inbox() {
-  const counts = useAdminCounts();
+export const dynamic = 'force-dynamic';
+
+export default async function InboxPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const sp = await searchParams;
+  const tab = typeof sp.tab === 'string' ? sp.tab : 'handovers';
+
+  let initialHandovers;
+  let initialExpenses;
+  let initialCorrections;
+
+  if (await isAdminRequest()) {
+    try {
+      if (tab === 'expenses') {
+        initialExpenses = await fetchExpensesReviewPage({
+          filter: 'unreviewed',
+          page: 1,
+          limit: DEFAULT_ADMIN_PAGE_LIMIT,
+          includeVehicles: true,
+        });
+      } else if (tab === 'corrections') {
+        initialCorrections = await fetchCorrectionsData({
+          page: 1,
+          limit: DEFAULT_ADMIN_PAGE_LIMIT,
+        });
+      } else {
+        initialHandovers = await fetchHandoversPage({
+          filter: 'submitted',
+          page: 1,
+          limit: DEFAULT_ADMIN_PAGE_LIMIT,
+        });
+      }
+    } catch {
+      // Client component handles error/retry gracefully if initial preload fails
+    }
+  }
+
   return (
-    <TabHub label="Inbox" tabs={[
-      { key: 'handovers', label: 'Cash handovers', count: counts?.handovers, render: () => <HandoversScreen /> },
-      { key: 'expenses', label: 'Expense review', count: counts?.expenses, render: () => <ExpenseReviewScreen /> },
-      { key: 'corrections', label: 'Corrections', count: counts?.corrections, render: () => <CorrectionsScreen /> },
-    ]} />
+    <Suspense fallback={null}>
+      <InboxClient
+        initialHandovers={initialHandovers}
+        initialExpenses={initialExpenses}
+        initialCorrections={initialCorrections}
+      />
+    </Suspense>
   );
-}
-
-export default function InboxPage() {
-  return <Suspense fallback={null}><Inbox /></Suspense>;
 }

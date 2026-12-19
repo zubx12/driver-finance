@@ -54,21 +54,32 @@ export interface VehiclesPageResult {
 }
 
 /**
+ * Verifies the caller is an admin and returns their user ID using local
+ * ES256 JWT verification (~0ms) rather than a remote auth.getUser() network call.
+ */
+export async function getAdminAuth(): Promise<{ isAdmin: boolean; userId: string | null }> {
+  const supabaseAuth = await createServerSupabase();
+  const { data } = await supabaseAuth.auth.getClaims();
+  const claims = data?.claims;
+  if (!claims) return { isAdmin: false, userId: null };
+  const user = {
+    app_metadata: (claims.app_metadata ?? {}) as Record<string, unknown>,
+  };
+  return {
+    isAdmin: getAppRole(user) === 'admin',
+    userId: typeof claims.sub === 'string' ? claims.sub : null,
+  };
+}
+
+/**
  * Verifies the caller is an admin using local ES256 JWT verification (~0ms)
  * rather than a remote auth.getUser() network round-trip on every request.
  */
 export async function isAdminRequest(): Promise<boolean> {
-  const supabaseAuth = await createServerSupabase();
-  const { data } = await supabaseAuth.auth.getClaims();
-  const claims = data?.claims;
-  if (!claims) return false;
-  const user = {
-    app_metadata: (claims.app_metadata ?? {}) as Record<string, unknown>,
-  };
-  return getAppRole(user) === 'admin';
+  return (await getAdminAuth()).isAdmin;
 }
 
-function getServiceAdmin() {
+export function getServiceAdmin() {
   return createServiceClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY!

@@ -1,16 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { getAppRole } from '@/lib/auth/roles';
+import { isAdminRequest } from '@/lib/admin/fleetQueries';
 import { rpcErrorResponse } from '@/lib/supabase/rpc-error';
 
 export async function PATCH(request: NextRequest) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user || getAppRole(user) !== 'admin') {
+  if (!(await isAdminRequest())) {
     return NextResponse.json({ message: 'Unauthorized' }, { status: 403 });
   }
+  const supabase = await createClient();
 
   const {
     driverId,

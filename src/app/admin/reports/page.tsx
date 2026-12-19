@@ -1,21 +1,44 @@
-'use client';
-
 import { Suspense } from 'react';
-import { TabHub } from '@/components/admin/TabHub';
-import MonthlyReportsScreen from '@/components/admin/screens/MonthlyReportsScreen';
-import DailyEntriesScreen from '@/components/admin/screens/DailyEntriesScreen';
+import { isAdminRequest } from '@/lib/admin/fleetQueries';
+import {
+  DEFAULT_ADMIN_PAGE_LIMIT,
+  fetchDailyEntriesPage,
+  fetchReportsOptions,
+} from '@/lib/admin/adminPanelQueries';
+import { ReportsClient } from '@/components/admin/screens/ReportsClient';
 
-// Reports: the monthly vehicle report / driver statement (print, PDF, CSV)
-// and the day-by-day entries.
-function Reports() {
+export const dynamic = 'force-dynamic';
+
+export default async function ReportsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const sp = await searchParams;
+  const tab = typeof sp.tab === 'string' ? sp.tab : 'monthly';
+
+  let initialOptions;
+  let initialDaily;
+
+  if (await isAdminRequest()) {
+    try {
+      if (tab === 'daily') {
+        initialDaily = await fetchDailyEntriesPage({
+          filter: 'All',
+          page: 1,
+          limit: DEFAULT_ADMIN_PAGE_LIMIT,
+        });
+      } else {
+        initialOptions = await fetchReportsOptions();
+      }
+    } catch {
+      // Client handles error/fallback gracefully
+    }
+  }
+
   return (
-    <TabHub label="Reports" tabs={[
-      { key: 'monthly', label: 'Monthly reports', render: () => <MonthlyReportsScreen /> },
-      { key: 'daily', label: 'Daily entries', render: () => <DailyEntriesScreen /> },
-    ]} />
+    <Suspense fallback={null}>
+      <ReportsClient initialOptions={initialOptions} initialDaily={initialDaily} />
+    </Suspense>
   );
-}
-
-export default function ReportsPage() {
-  return <Suspense fallback={null}><Reports /></Suspense>;
 }

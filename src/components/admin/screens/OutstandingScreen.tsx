@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,13 @@ import { useToast } from '@/components/ui/ToastProvider';
 import { extractErrorMessage } from '@/lib/http/apiError';
 import { addDays, riyadhToday } from '@/lib/dates';
 import { formatSar } from '@/lib/format';
+import type {
+  OutstandingPayerGroup as PayerGroup,
+  OutstandingVehicleGroup as VehicleGroup,
+  OutstandingVouchersResult,
+  VoucherRideItem as VoucherRide,
+  VoucherStatusFilter,
+} from '@/lib/admin/adminPanelTypes';
 import {
   AlertTriangle,
   Building,
@@ -23,82 +30,80 @@ import {
   Printer,
 } from 'lucide-react';
 
-interface VoucherRide {
-  id: string;
-  ride_date: string;
-  amount: number;
-  reference: string | null;
-  payment_status: string;
-  payer_id: string | null;
-  payer_name: string;
-  driver_name: string;
-  vehicle_plate: string;
-  vehicle_make: string;
-  vehicle_model: string;
+const CACHE_TTL_MS = 30_000;
+const voucherCache = new Map<string, { at: number; rides: VoucherRide[] }>();
+
+function voucherCacheKey(status: VoucherStatusFilter, from: string, to: string) {
+  return `${status}:${from}:${to}`;
 }
 
-interface PayerGroup {
-  payer_id: string;
-  payer_name: string;
-  total: number;
-  count: number;
-  rides: VoucherRide[];
-}
-
-interface VehicleGroup {
-  vehicle_id: string;
-  vehicle_plate: string;
-  vehicle_name: string;
-  total: number;
-  count: number;
-  driver_name: string;
-}
-
-type VoucherStatusFilter = 'outstanding' | 'collected' | 'all';
-
-export default function OutstandingPaymentsPage() {
+export default function OutstandingPaymentsPage({
+  initialData,
+}: {
+  initialData?: OutstandingVouchersResult;
+}) {
   const toast = useToast();
   const today = riyadhToday();
-  const [rides, setRides] = useState<VoucherRide[]>([]);
+  const [rides, setRides] = useState<VoucherRide[]>(initialData?.rides ?? []);
   const [statusFilter, setStatusFilter] = useState<VoucherStatusFilter>('outstanding');
   const [payerFilter, setPayerFilter] = useState<string>('all');
   const [fromDate, setFromDate] = useState<string>('');
   const [toDate, setToDate] = useState<string>('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialData);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [expandedPayer, setExpandedPayer] = useState<string | null>(null);
   const [view, setView] = useState<'payer' | 'vehicle' | 'all'>('payer');
 
-  const load = useCallback(async () => {
-    const params = new URLSearchParams({ status: statusFilter });
-    if (fromDate) params.set('from', fromDate);
-    if (toDate) params.set('to', toDate);
-    const res = await fetch(`/api/admin/outstanding?${params.toString()}`);
-    if (res.ok) {
-      const data = await res.json();
-      setRides(data.rides || []);
-    }
-    setLoading(false);
-  }, [statusFilter, fromDate, toDate]);
+  const seededRef = useRef(Boolean(initialData));
+
+  const load = useCallback(
+    async (opts?: { force?: boolean; signal?: AbortSignal }) => {
+      const key = voucherCacheKey(statusFilter, fromDate, toDate);
+      if (!opts?.force) {
+        const hit = voucherCache.get(key);
+        if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
+          setRides(hit.rides);
+          setLoading(false);
+          return;
+        }
+      }
+      const params = new URLSearchParams({ status: statusFilter });
+      if (fromDate) params.set('from', fromDate);
+      if (toDate) params.set('to', toDate);
+      const res = await fetch(`/api/admin/outstanding?${params.toString()}`, {
+        signal: opts?.signal,
+      });
+      if (res.ok) {
+        const data = (await res.json()) as OutstandingVouchersResult;
+        const nextRides = data.rides || [];
+        voucherCache.set(key, { at: Date.now(), rides: nextRides });
+        setRides(nextRides);
+      }
+      setLoading(false);
+    },
+    [statusFilter, fromDate, toDate]
+  );
 
   useEffect(() => {
-    let active = true;
-    const params = new URLSearchParams({ status: statusFilter });
-    if (fromDate) params.set('from', fromDate);
-    if (toDate) params.set('to', toDate);
-    fetch(`/api/admin/outstanding?${params.toString()}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!active || !data) return;
-        setRides(data.rides || []);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [statusFilter, fromDate, toDate]);
+    if (initialData) {
+      const key = voucherCacheKey('outstanding', '', '');
+      if (!voucherCache.has(key)) {
+        voucherCache.set(key, { at: Date.now(), rides: initialData.rides });
+      }
+    }
+  }, [initialData]);
+
+  useEffect(() => {
+    if (seededRef.current) {
+      seededRef.current = false;
+      return;
+    }
+    const controller = new AbortController();
+    load({ signal: controller.signal }).catch(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [load]);
 
   const payerNames = useMemo(
     () => Array.from(new Set(rides.map((r) => r.payer_name))).sort((a, b) => a.localeCompare(b)),
@@ -150,19 +155,22 @@ export default function OutstandingPaymentsPage() {
     setUpdatingId(rideId);
     try {
       const supabase = createClient();
-      const { data: { user } } = await supabase.auth.getUser();
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
       const { error } = await supabase
         .from('rides')
         .update({
           payment_status: 'Collected',
-          collected_by: user?.id,
+          collected_by: session?.user?.id ?? null,
           collected_by_name: 'Admin',
           collected_by_role: 'admin',
           collected_at: new Date().toISOString(),
         })
         .eq('id', rideId);
       if (error) throw new Error(extractErrorMessage(error, 'Could not mark voucher collected.'));
-      await load();
+      voucherCache.clear();
+      await load({ force: true });
       toast.success('Voucher marked as collected');
     } catch (err) {
       toast.error(extractErrorMessage(err, 'Could not mark voucher collected.'));
@@ -178,19 +186,22 @@ export default function OutstandingPaymentsPage() {
     if (unpaidIds.length === 0) return;
     try {
       const supabase = createClient();
-      const { data: { user } } = await supabase.auth.getUser();
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
       const { error } = await supabase
         .from('rides')
         .update({
           payment_status: 'Collected',
-          collected_by: user?.id,
+          collected_by: session?.user?.id ?? null,
           collected_by_name: 'Admin',
           collected_by_role: 'admin',
           collected_at: new Date().toISOString(),
         })
         .in('id', unpaidIds);
       if (error) throw new Error(extractErrorMessage(error, 'Could not mark vouchers collected.'));
-      await load();
+      voucherCache.clear();
+      await load({ force: true });
       toast.success(`Marked ${unpaidIds.length} voucher${unpaidIds.length === 1 ? '' : 's'} collected for ${payerGroup.payer_name}`);
     } catch (err) {
       toast.error(extractErrorMessage(err, 'Could not mark vouchers collected.'));

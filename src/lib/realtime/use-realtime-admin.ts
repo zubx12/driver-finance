@@ -11,6 +11,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { primeAdminCounts, type AdminCounts } from '@/lib/data/adminCounts';
 import { formatSar } from '@/lib/format';
 
 export type NotificationKind = 'ride' | 'expense' | 'handover' | 'correction';
@@ -271,6 +272,39 @@ export function useRealtimeAdmin(): AdminRealtimeState {
     }
 
     async function fetchInitial() {
+      const res = await fetch('/api/admin/realtime-bootstrap').catch(() => null);
+      if (res?.ok) {
+        const boot = (await res.json()) as {
+          rides?: unknown[];
+          expenses?: unknown[];
+          handovers?: unknown[];
+          corrections?: unknown[];
+          pendingCorrectionCount?: number;
+          alerts?: ComplianceAlertRow[];
+          counts?: AdminCounts | null;
+        };
+
+        const merged: AdminNotification[] = [
+          ...(boot.rides ?? []).map(mapRideNotification),
+          ...(boot.expenses ?? []).map(mapExpenseNotification),
+          ...(boot.handovers ?? []).map(mapHandoverNotification),
+          ...(boot.corrections ?? []).map(mapCorrectionNotification),
+        ]
+          .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+          .slice(0, MAX_ITEMS);
+
+        setLastSeenAt(readInitialSeenAt());
+        setNotifications(merged);
+        setPendingCorrectionCount(boot.pendingCorrectionCount ?? 0);
+        if (Array.isArray(boot.alerts)) {
+          setComplianceAlerts(boot.alerts.map(mapComplianceAlert));
+        }
+        if (boot.counts) {
+          primeAdminCounts(boot.counts);
+        }
+        return;
+      }
+
       const [ridesRes, expensesRes, handoversRes, correctionsRes, corrCountRes, alertsRes] = await Promise.all([
         supabase.from('rides').select(RECENT_RIDE_SELECT).order('created_at', { ascending: false }).limit(8),
         supabase.from('expenses').select(RECENT_EXPENSE_SELECT).order('created_at', { ascending: false }).limit(8),

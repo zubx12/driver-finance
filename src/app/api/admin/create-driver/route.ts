@@ -1,35 +1,16 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerClient } from '@supabase/ssr';
-import { cookies } from 'next/headers';
-import { getAppRole } from '@/lib/auth/roles';
+import { createClient as createServerSupabase } from '@/lib/supabase/server';
+import { isAdminRequest } from '@/lib/admin/fleetQueries';
 import { rpcErrorResponse } from '@/lib/supabase/rpc-error';
 
 const DOMAIN = 'driverfinance.internal';
 
 export async function POST(request: NextRequest) {
-  const cookieStore = await cookies();
-  const supabaseAuth = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll: () => cookieStore.getAll(),
-        setAll: (cookiesToSet) => {
-          cookiesToSet.forEach(({ name, value, options }) =>
-            cookieStore.set(name, value, options)
-          );
-        },
-      },
-    }
-  );
-
-  const {
-    data: { user },
-  } = await supabaseAuth.auth.getUser();
-  if (!user || getAppRole(user) !== 'admin') {
+  if (!(await isAdminRequest())) {
     return NextResponse.json({ message: 'Unauthorized' }, { status: 403 });
   }
+  const supabaseAuth = await createServerSupabase();
 
   const body = await request.json();
   const {

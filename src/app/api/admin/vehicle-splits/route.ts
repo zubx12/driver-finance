@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { getAppRole } from '@/lib/auth/roles';
+import { isAdminRequest } from '@/lib/admin/fleetQueries';
 import { rpcErrorResponse } from '@/lib/supabase/rpc-error';
 
 /**
@@ -8,11 +8,10 @@ import { rpcErrorResponse } from '@/lib/supabase/rpc-error';
  * Unchanged terms are left untouched.
  */
 export async function POST(request: NextRequest) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user || getAppRole(user) !== 'admin') {
+  if (!(await isAdminRequest())) {
     return NextResponse.json({ message: 'Unauthorized' }, { status: 403 });
   }
+  const supabase = await createClient();
 
   const { vehicleId, driverPayType, driverCommission, driverSalary, driverBonus } = await request.json();
   if (!vehicleId || !driverPayType) {

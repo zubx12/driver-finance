@@ -5,104 +5,196 @@ import { useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AlertCircle, Download, Printer } from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
 import { ReceiptModal } from '@/components/admin/ReceiptModal';
 import { currentMonth, previousMonth } from '@/lib/data/settlements';
 import {
-  driverStatementCsv, fetchDriverStatement, fetchVehicleMonthReport, vehicleReportCsv,
-  type DriverStatement, type VehicleMonthReport,
+  driverStatementCsv,
+  vehicleReportCsv,
+  type DriverStatement,
+  type VehicleMonthReport,
 } from '@/lib/data/reports';
 import { downloadCsv } from '@/lib/csv';
 import { VehicleMonthReportView } from '@/components/reports/VehicleMonthReportView';
 import { DriverStatementView } from '@/components/reports/DriverStatementView';
-
-// Monthly vehicle report and driver statement (owner decision M2, Phase 7F):
-// everything for one vehicle (or driver) and month on one printable page.
-// Print uses the browser's print dialog (choose "Save as PDF" for a PDF).
+import type { ReportSelectOption, ReportsOptionsData } from '@/lib/admin/adminPanelTypes';
 
 type Kind = 'vehicle' | 'driver';
-interface Option { id: string; label: string; }
 
-// Links such as /admin/reports?kind=driver&driver=<id>&month=2026-08 open
-// straight on that report (used by the driver page's Statement button).
-export default function AdminReportsPage() {
+const CACHE_TTL_MS = 30_000;
+const reportCache = new Map<
+  string,
+  { at: number; kind: Kind; data: VehicleMonthReport | DriverStatement }
+>();
+let cachedOptions: ReportsOptionsData | null = null;
+
+export default function AdminReportsPage({
+  initialOptions,
+}: {
+  initialOptions?: ReportsOptionsData;
+}) {
   return (
     <Suspense fallback={<div className="text-center text-zinc-400 py-16 text-sm">Loading…</div>}>
-      <ReportsPage />
+      <ReportsPage initialOptions={initialOptions} />
     </Suspense>
   );
 }
 
-function ReportsPage() {
+function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }) {
   const params = useSearchParams();
   const linkKind: Kind = params.get('kind') === 'driver' ? 'driver' : 'vehicle';
   const linkTarget = params.get(linkKind) ?? '';
   const linkMonth = params.get('month') ?? '';
 
   const [kind, setKind] = useState<Kind>(linkKind);
-  const [month, setMonth] = useState(/^\d{4}-\d{2}$/.test(linkMonth) ? linkMonth : previousMonth());
-  const [vehicles, setVehicles] = useState<Option[]>([]);
-  const [drivers, setDrivers] = useState<Option[]>([]);
+  const [month, setMonth] = useState(
+    /^\d{4}-\d{2}$/.test(linkMonth) ? linkMonth : previousMonth()
+  );
+  const [vehicles, setVehicles] = useState<ReportSelectOption[]>(
+    initialOptions?.vehicles ?? cachedOptions?.vehicles ?? []
+  );
+  const [drivers, setDrivers] = useState<ReportSelectOption[]>(
+    initialOptions?.drivers ?? cachedOptions?.drivers ?? []
+  );
   const [vehicleId, setVehicleId] = useState(linkKind === 'vehicle' ? linkTarget : '');
   const [driverId, setDriverId] = useState(linkKind === 'driver' ? linkTarget : '');
   const [report, setReport] = useState<VehicleMonthReport | null>(null);
   const [statement, setStatement] = useState<DriverStatement | null>(null);
   const [loading, setLoading] = useState(Boolean(linkTarget));
   const [error, setError] = useState<string | null>(null);
+  const [receiptPath, setReceiptPath] = useState<string | null>(null);
 
   useEffect(() => {
-    const supabase = createClient();
-    supabase.from('vehicles').select('id, plate_number, make, model').order('plate_number')
-      .then(({ data }) => setVehicles((data ?? []).map(v => ({ id: v.id, label: `${v.plate_number} · ${v.make} ${v.model}` }))));
-    supabase.from('drivers').select('id, name').order('name')
-      .then(({ data }) => setDrivers((data ?? []).map(d => ({ id: d.id, label: d.name }))));
-  }, []);
+    if (initialOptions) {
+      cachedOptions = initialOptions;
+      return;
+    }
+    if (cachedOptions) return;
+
+    const controller = new AbortController();
+    Promise.all([
+      fetch('/api/admin/vehicles-list', { signal: controller.signal }).then((r) =>
+        r.ok ? r.json() : []
+      ),
+      fetch('/api/admin/drivers-list', { signal: controller.signal }).then((r) =>
+        r.ok ? r.json() : []
+      ),
+    ])
+      .then(([vehList, drvList]) => {
+        const nextOptions: ReportsOptionsData = {
+          vehicles: (vehList as { id: string; plate_number: string; make: string; model: string }[]).map(
+            (v) => ({ id: v.id, label: `${v.plate_number} · ${v.make} ${v.model}` })
+          ),
+          drivers: (drvList as { id: string; name: string }[]).map((d) => ({
+            id: d.id,
+            label: d.name,
+          })),
+        };
+        cachedOptions = nextOptions;
+        setVehicles(nextOptions.vehicles);
+        setDrivers(nextOptions.drivers);
+      })
+      .catch(() => {});
+
+    return () => controller.abort();
+  }, [initialOptions]);
 
   const selectedId = kind === 'vehicle' ? vehicleId : driverId;
 
   useEffect(() => {
     if (!selectedId || !month) return;
-    let current = true;
-    const load = kind === 'vehicle'
-      ? fetchVehicleMonthReport(selectedId, month).then(r => { if (current) { setReport(r); setStatement(null); } })
-      : fetchDriverStatement(selectedId, month).then(s => { if (current) { setStatement(s); setReport(null); } });
-    load
-      .then(() => { if (current) setError(null); })
-      .catch(e => { if (current) { setError((e as Error).message); setReport(null); setStatement(null); } })
-      .finally(() => { if (current) setLoading(false); });
-    return () => { current = false; };
+    const key = `${kind}:${selectedId}:${month}`;
+    const controller = new AbortController();
+    let active = true;
+
+    async function load() {
+      const hit = reportCache.get(key);
+      if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
+        if (!active) return;
+        if (hit.kind === 'vehicle') {
+          setReport(hit.data as VehicleMonthReport);
+          setStatement(null);
+        } else {
+          setStatement(hit.data as DriverStatement);
+          setReport(null);
+        }
+        setError(null);
+        setLoading(false);
+        return;
+      }
+
+      const qs = new URLSearchParams({ kind, id: selectedId, month });
+      const res = await fetch(`/api/admin/monthly-report?${qs.toString()}`, {
+        signal: controller.signal,
+      });
+      const body = await res.json();
+      if (!res.ok) {
+        throw new Error(body?.message ?? 'Failed to load monthly report');
+      }
+      reportCache.set(key, { at: Date.now(), kind, data: body });
+      if (!active) return;
+      if (kind === 'vehicle') {
+        setReport(body as VehicleMonthReport);
+        setStatement(null);
+      } else {
+        setStatement(body as DriverStatement);
+        setReport(null);
+      }
+      setError(null);
+      setLoading(false);
+    }
+
+    load().catch((err) => {
+      if (!active || (err as Error).name === 'AbortError') return;
+      setError((err as Error).message);
+      setReport(null);
+      setStatement(null);
+      setLoading(false);
+    });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, [kind, selectedId, month]);
 
   const choose = (k: Kind, id: string) => {
-    setLoading(Boolean(id));
-    if (k === 'vehicle') setVehicleId(id); else setDriverId(id);
+    const key = `${k}:${id}:${month}`;
+    if (id && !reportCache.has(key)) setLoading(true);
+    if (k === 'vehicle') setVehicleId(id);
+    else setDriverId(id);
   };
+
   const switchKind = (k: Kind) => {
     if (k === kind) return;
-    setReport(null); setStatement(null); setError(null);
-    setLoading(Boolean(k === 'vehicle' ? vehicleId : driverId));
+    setReport(null);
+    setStatement(null);
+    setError(null);
+    const id = k === 'vehicle' ? vehicleId : driverId;
+    setLoading(Boolean(id) && !reportCache.has(`${k}:${id}:${month}`));
     setKind(k);
   };
+
   const changeMonth = (m: string) => {
     if (!m || m === month) return;
-    setLoading(Boolean(selectedId));
+    setLoading(Boolean(selectedId) && !reportCache.has(`${kind}:${selectedId}:${m}`));
     setMonth(m);
   };
 
-  const driverName = drivers.find(d => d.id === driverId)?.label ?? 'Driver';
+  const driverName = drivers.find((d) => d.id === driverId)?.label ?? 'Driver';
   const shown = kind === 'vehicle' ? report : statement;
 
   const exportCsv = () => {
     if (kind === 'vehicle' && report) {
-      downloadCsv(`vehicle-report-${report.vehicle.plate_number}-${month}.csv`, vehicleReportCsv(report));
+      downloadCsv(
+        `vehicle-report-${report.vehicle.plate_number}-${month}.csv`,
+        vehicleReportCsv(report)
+      );
     } else if (kind === 'driver' && statement) {
-      downloadCsv(`driver-statement-${driverName.replace(/\s+/g, '-')}-${month}.csv`, driverStatementCsv(statement, driverName));
+      downloadCsv(
+        `driver-statement-${driverName.replace(/\s+/g, '-')}-${month}.csv`,
+        driverStatementCsv(statement, driverName)
+      );
     }
-  };
-
-  const [receiptPath, setReceiptPath] = useState<string | null>(null);
-  const openReceipt = (path: string) => {
-    setReceiptPath(path);
   };
 
   return (
@@ -117,36 +209,63 @@ function ReportsPage() {
 
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex rounded-lg border border-zinc-300 dark:border-zinc-700 overflow-hidden h-9">
-            {(['vehicle', 'driver'] as Kind[]).map(k => (
-              <button key={k} onClick={() => switchKind(k)}
-                className={`px-3 text-sm ${kind === k ? 'bg-navy text-white' : 'text-zinc-600 dark:text-zinc-300'}`}>
+            {(['vehicle', 'driver'] as Kind[]).map((k) => (
+              <button
+                key={k}
+                onClick={() => switchKind(k)}
+                className={`px-3 text-sm ${
+                  kind === k ? 'bg-navy text-white' : 'text-zinc-600 dark:text-zinc-300'
+                }`}
+              >
                 {k === 'vehicle' ? 'Vehicle report' : 'Driver statement'}
               </button>
             ))}
           </div>
           <label className="text-xs font-semibold text-zinc-500 space-y-1">
             <span>{kind === 'vehicle' ? 'Vehicle' : 'Driver'}</span>
-            <select value={selectedId} onChange={e => choose(kind, e.target.value)}
-              className="h-9 w-64 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent px-2 text-sm font-normal text-zinc-900 dark:text-zinc-100">
+            <select
+              value={selectedId}
+              onChange={(e) => choose(kind, e.target.value)}
+              className="h-9 w-64 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent px-2 text-sm font-normal text-zinc-900 dark:text-zinc-100"
+            >
               <option value="">Choose…</option>
-              {(kind === 'vehicle' ? vehicles : drivers).map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+              {(kind === 'vehicle' ? vehicles : drivers).map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.label}
+                </option>
+              ))}
             </select>
           </label>
           <label className="text-xs font-semibold text-zinc-500 space-y-1">
             <span>Month</span>
-            <Input type="month" max={currentMonth()} value={month} onChange={e => changeMonth(e.target.value)} className="h-9 w-44" />
+            <Input
+              type="month"
+              max={currentMonth()}
+              value={month}
+              onChange={(e) => changeMonth(e.target.value)}
+              className="h-9 w-44"
+            />
           </label>
           <div className="flex gap-2 ml-auto">
-            <Button variant="outline" disabled={!shown} onClick={exportCsv} className="h-9 gap-2"><Download className="h-4 w-4" />CSV</Button>
-            <Button disabled={!shown} onClick={() => window.print()} className="h-9 gap-2 bg-navy hover:bg-navy-deep text-white">
-              <Printer className="h-4 w-4" />Print / PDF
+            <Button variant="outline" disabled={!shown} onClick={exportCsv} className="h-9 gap-2">
+              <Download className="h-4 w-4" />
+              CSV
+            </Button>
+            <Button
+              disabled={!shown}
+              onClick={() => window.print()}
+              className="h-9 gap-2 bg-navy hover:bg-navy-deep text-white"
+            >
+              <Printer className="h-4 w-4" />
+              Print / PDF
             </Button>
           </div>
         </div>
 
         {error && (
           <div className="p-4 bg-red-50 border border-red-200 dark:bg-red-950/20 dark:border-red-800 rounded-xl flex items-center gap-3 text-sm text-red-700 dark:text-red-400">
-            <AlertCircle className="h-4 w-4 shrink-0" />{error}
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            {error}
           </div>
         )}
       </div>
@@ -159,7 +278,7 @@ function ReportsPage() {
         <div className="text-center text-zinc-400 py-16 text-sm print:hidden">Loading report…</div>
       ) : kind === 'vehicle' && report ? (
         <div className="bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 p-6 print:border-0 print:p-0 print:bg-white">
-          <VehicleMonthReportView r={report} onReceipt={openReceipt} />
+          <VehicleMonthReportView r={report} onReceipt={setReceiptPath} />
         </div>
       ) : kind === 'driver' && statement ? (
         <div className="bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 p-6 print:border-0 print:p-0 print:bg-white">

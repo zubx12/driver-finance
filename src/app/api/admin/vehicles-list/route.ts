@@ -1,9 +1,12 @@
-﻿import { createClient } from '@/lib/supabase/server';
-import { NextResponse } from 'next/server';
+﻿import { NextResponse } from 'next/server';
+import { getServiceAdmin, isAdminRequest } from '@/lib/admin/fleetQueries';
 
 export async function GET() {
-  const supabase = await createClient();
-  const { data, error } = await supabase
+  if (!(await isAdminRequest())) {
+    return NextResponse.json({ message: 'Unauthorized' }, { status: 403 });
+  }
+  const admin = getServiceAdmin();
+  const { data, error } = await admin
     .from('vehicles')
     .select('id, make, model, plate_number')
     .eq('status', 'Active')

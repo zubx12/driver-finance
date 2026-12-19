@@ -42,6 +42,14 @@ function load(force = false): Promise<AdminCounts | null> {
   return inFlight;
 }
 
+/** Populate cached nav counts from a combined bootstrap fetch. */
+export function primeAdminCounts(next: AdminCounts | null): void {
+  if (!next) return;
+  cached = next;
+  cachedAt = Date.now();
+  listeners.forEach(l => l(cached!));
+}
+
 /** Ask for fresh counts now (e.g. after confirming a handover). */
 export function refreshAdminCounts(): void {
   void load(true);
