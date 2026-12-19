@@ -4,7 +4,8 @@ import type { DriverStatement } from '@/lib/data/reports';
 import { monthLabel } from '@/lib/data/settlements';
 import { SettlementBreakdown, balanceWords } from '@/components/SettlementBreakdown';
 import type { EntryDetailData } from '@/components/admin/EntryDetailModal';
-import { ReportSection, ReportTable, money } from './ReportTable';
+import { formatSar } from '@/lib/format';
+import { ReportSection, ReportSignatureFooter, ReportTable, money } from './ReportTable';
 
 const HANDOVER_STATUS = {
   submitted: 'Waiting for the office',
@@ -13,22 +14,28 @@ const HANDOVER_STATUS = {
 } as const;
 
 export interface DriverStatementPrintSections {
+  summaryCards: boolean;
   settlement: boolean;
   cashRides: boolean;
   vouchersCollected: boolean;
   expensesPaid: boolean;
   handovers: boolean;
+  hideEmptySections: boolean;
+  showSignatureBlock: boolean;
 }
 
 export const DEFAULT_DRIVER_PRINT_SECTIONS: DriverStatementPrintSections = {
+  summaryCards: true,
   settlement: true,
   cashRides: true,
   vouchersCollected: true,
   expensesPaid: true,
   handovers: true,
+  hideEmptySections: true,
+  showSignatureBlock: false,
 };
 
-/** Driver statement: the monthly settlement with every entry behind it. */
+/** Driver statement: the monthly settlement with color-coded summary & itemized tables. */
 export function DriverStatementView({
   st,
   driverName,
@@ -46,43 +53,135 @@ export function DriverStatementView({
 }) {
   const s = st.settlement;
   const sum = (xs: { amount: number }[]) => money(xs.reduce((t, x) => t + Number(x.amount), 0));
+  const closingVal = s.status === 'closed' ? (s.carried_forward ?? 0) : s.closing_balance;
+  const hideEmpty = sections.hideEmptySections;
+
   return (
     <article className="space-y-6 text-zinc-900 dark:text-zinc-100 print:text-black">
-      <header className="space-y-1">
-        <h1 className="text-2xl font-bold tracking-tight">{driverName}</h1>
-        <p className="text-sm text-zinc-500 print:text-zinc-700">
-          Driver statement · {monthLabel(s.period_start.slice(0, 7))} ({s.period_start} to {s.period_end}) ·{' '}
-          {s.status === 'closed' ? 'settled' : 'open, figures may still change'}
-        </p>
-        {(st.employment ?? []).map((e) => (
-          <p key={e.joined_on} className="text-xs text-zinc-500 print:text-zinc-700">
-            Joined {e.joined_on}
-            {e.last_working_day && ` · last working day ${e.last_working_day}`}
-            {e.left_on && ` · left ${e.left_on}`}
-            {e.leave_reason && ` (${e.leave_reason})`}
-          </p>
-        ))}
-        {st.assignments.length > 0 && (
-          <p className="text-xs text-zinc-500 print:text-zinc-700">
-            Vehicles: {st.assignments.map((a) => `${a.vehicle} ${a.from} ${a.to ? `to ${a.to}` : 'onward'}`).join('; ')}
-          </p>
+      {/* Executive Color Letterhead */}
+      <header className="rounded-xl border border-navy/20 overflow-hidden [print-color-adjust:exact]">
+        <div className="bg-navy text-white px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-gold">
+              Driver Statement · {monthLabel(s.period_start.slice(0, 7))}
+            </p>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight mt-0.5">{driverName}</h1>
+          </div>
+          <div className="text-right">
+            <span
+              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                s.status === 'closed'
+                  ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40'
+                  : 'bg-amber-500/20 text-amber-200 border border-amber-400/40'
+              }`}
+            >
+              {s.status === 'closed' ? 'SETTLED' : 'OPEN'}
+            </span>
+            <p className="text-[11px] text-white/80 mt-1">
+              {s.period_start} to {s.period_end}
+            </p>
+          </div>
+        </div>
+        {(st.assignments.length > 0 || (st.employment ?? []).length > 0) && (
+          <div className="bg-slate-50 dark:bg-zinc-900/70 px-5 py-2.5 border-t border-line flex flex-wrap items-center gap-x-6 gap-y-1 text-xs text-zinc-600 dark:text-zinc-300">
+            {st.assignments.length > 0 && (
+              <span>
+                <strong className="text-ink">Vehicles:</strong>{' '}
+                {st.assignments
+                  .map((a) => `${a.vehicle} (${a.from} ${a.to ? `to ${a.to}` : 'onward'})`)
+                  .join(' · ')}
+              </span>
+            )}
+            {(st.employment ?? []).map((e) => (
+              <span key={e.joined_on}>
+                Joined {e.joined_on}
+                {e.last_working_day && ` · last working day ${e.last_working_day}`}
+                {e.left_on && ` · left ${e.left_on}`}
+                {e.leave_reason && ` (${e.leave_reason})`}
+              </span>
+            ))}
+          </div>
         )}
       </header>
 
+      {/* Color-Coded Summary Cards */}
+      {sections.summaryCards && (
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 [print-color-adjust:exact]">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 dark:border-emerald-900/40 dark:bg-emerald-950/20 px-3.5 py-2.5">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+              Cash Collected
+            </p>
+            <p className="text-base font-bold text-emerald-900 dark:text-emerald-200 tabular-nums mt-0.5">
+              {formatSar(s.cash_collected)}
+            </p>
+          </div>
+          <div className="rounded-xl border border-amber-200 bg-amber-50/70 dark:border-amber-900/40 dark:bg-amber-950/20 px-3.5 py-2.5">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+              V Collected
+            </p>
+            <p className="text-base font-bold text-amber-900 dark:text-amber-200 tabular-nums mt-0.5">
+              {formatSar(s.vouchers_collected)}
+            </p>
+          </div>
+          <div className="rounded-xl border border-rose-200 bg-rose-50/70 dark:border-rose-900/40 dark:bg-rose-950/20 px-3.5 py-2.5">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-400">
+              Expenses Paid
+            </p>
+            <p className="text-base font-bold text-rose-900 dark:text-rose-200 tabular-nums mt-0.5">
+              {formatSar(s.expenses_paid)}
+            </p>
+          </div>
+          <div className="rounded-xl border border-navy/20 bg-navy/5 dark:border-slate-700 dark:bg-slate-900/50 px-3.5 py-2.5">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-navy dark:text-gold">
+              Driver Pay
+            </p>
+            <p className="text-base font-bold text-ink tabular-nums mt-0.5">
+              {formatSar(s.driver_pay)}
+            </p>
+          </div>
+          <div
+            className={`col-span-2 sm:col-span-1 rounded-xl border px-3.5 py-2.5 ${
+              Number(closingVal) === 0
+                ? 'border-emerald-300 bg-emerald-100/70 dark:border-emerald-800 dark:bg-emerald-950/30'
+                : Number(closingVal) > 0
+                  ? 'border-amber-300 bg-amber-100/70 dark:border-amber-800 dark:bg-amber-950/30'
+                  : 'border-navy/30 bg-navy/10 dark:border-slate-700 dark:bg-slate-900/60'
+            }`}
+          >
+            <p className="text-[10px] font-bold uppercase tracking-wider text-ink-soft">
+              {Number(closingVal) === 0
+                ? 'Balance'
+                : Number(closingVal) > 0
+                  ? 'Driver Owes'
+                  : 'Office Owes'}
+            </p>
+            <p className="text-base font-bold text-ink tabular-nums mt-0.5">
+              {formatSar(Math.abs(Number(closingVal)))}
+            </p>
+          </div>
+        </div>
+      )}
+
       {sections.settlement && (
-        <ReportSection title="Settlement">
-          <div className="max-w-md">
+        <ReportSection title="Settlement Breakdown" accent="navy">
+          <div className="max-w-md space-y-2">
             <SettlementBreakdown s={s} />
-            <p className="text-sm font-semibold mt-2">
-              {balanceWords(s.status === 'closed' ? (s.carried_forward ?? 0) : s.closing_balance, who)}
-              {s.status === 'closed' && (s.carried_forward ?? 0) !== 0 ? ' (carried to next month)' : ''}
+            <p className="text-sm font-semibold">
+              {balanceWords(closingVal, who)}
+              {s.status === 'closed' && (s.carried_forward ?? 0) !== 0
+                ? ' (carried to next month)'
+                : ''}
             </p>
           </div>
         </ReportSection>
       )}
 
-      {sections.cashRides && (
-        <ReportSection title="Cash rides">
+      {sections.cashRides && (!hideEmpty || st.cash_rides.length > 0) && (
+        <ReportSection
+          title="Cash Rides"
+          accent="emerald"
+          note={`${st.cash_rides.length} rides · ${formatSar(st.cash_rides.reduce((t, r) => t + Number(r.amount), 0))}`}
+        >
           <ReportTable
             rows={st.cash_rides}
             empty="No cash rides."
@@ -140,11 +239,15 @@ export function DriverStatementView({
         </ReportSection>
       )}
 
-      {sections.vouchersCollected && (
-        <ReportSection title="Vouchers collected in cash">
+      {sections.vouchersCollected && (!hideEmpty || st.vouchers_collected.length > 0) && (
+        <ReportSection
+          title="V (Vouchers) Collected in Cash"
+          accent="amber"
+          note={`${st.vouchers_collected.length} vouchers · ${formatSar(st.vouchers_collected.reduce((t, v) => t + Number(v.amount), 0))}`}
+        >
           <ReportTable
             rows={st.vouchers_collected}
-            empty="No vouchers collected."
+            empty="No V (vouchers) collected."
             columns={[
               { label: 'Collected on', cell: (v) => v.collected_on },
               { label: 'Ride date', cell: (v) => v.ride_date },
@@ -200,8 +303,12 @@ export function DriverStatementView({
         </ReportSection>
       )}
 
-      {sections.expensesPaid && (
-        <ReportSection title="Expenses paid by the driver">
+      {sections.expensesPaid && (!hideEmpty || st.expenses_paid.length > 0) && (
+        <ReportSection
+          title="Expenses Paid by Driver"
+          accent="rose"
+          note={`${formatSar(st.expenses_paid.reduce((t, e) => t + Number(e.amount), 0))}`}
+        >
           <ReportTable
             rows={st.expenses_paid}
             empty="No expenses paid by the driver."
@@ -279,8 +386,12 @@ export function DriverStatementView({
         </ReportSection>
       )}
 
-      {sections.handovers && (
-        <ReportSection title="Cash handovers" note="Only confirmed handovers count in the settlement.">
+      {sections.handovers && (!hideEmpty || st.handovers.length > 0) && (
+        <ReportSection
+          title="Cash Handovers"
+          accent="navy"
+          note="Only confirmed handovers count in the settlement."
+        >
           <ReportTable
             rows={st.handovers}
             empty="No handovers."
@@ -309,9 +420,7 @@ export function DriverStatementView({
         </ReportSection>
       )}
 
-      <footer className="text-[10px] text-zinc-400 print:text-zinc-600 pt-4">
-        Printed {new Date().toLocaleString('en-GB', { timeZone: 'Asia/Riyadh' })} (Riyadh time)
-      </footer>
+      <ReportSignatureFooter showSignatureBlock={sections.showSignatureBlock} />
     </article>
   );
 }

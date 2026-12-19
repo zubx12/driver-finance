@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyLedgerPrintConfig,
   buildDailyLedger,
   buildVoucherLedger,
+  DEFAULT_LEDGER_PRINT_CONFIG,
   driverRangeCsv,
   formatLedgerDate,
   formatRangeLabel,
+  groupRangeEntriesByDriver,
   vehicleRangeCsv,
   vouchersRangeCsv,
   type DriverRangeRecords,
@@ -234,5 +237,49 @@ describe('rangeReports helpers', () => {
 
     const vouchers = buildVoucherLedger(ridesWithRoute);
     expect(vouchers.rows[0].reference).toBe('Jeddah → Makkah · 345');
+  });
+
+  it('groups mid-period driver switches, omits per-row driver subtitles, and filters print checkpoints', () => {
+    const multiDriverRides: RangeRide[] = [
+      {
+        id: 'd1-r1',
+        ride_date: '2026-12-02',
+        amount: 400,
+        payment_method: 'Cash',
+        driver_name: 'Ali',
+        driver_code: 'DRV-001',
+      },
+      {
+        id: 'd2-r1',
+        ride_date: '2026-12-18',
+        amount: 600,
+        payment_method: 'Voucher',
+        payment_status: 'Outstanding',
+        payer_name: 'Meboob',
+        driver_name: 'Zubair',
+        driver_code: 'DRV-002',
+      },
+    ];
+    const groups = groupRangeEntriesByDriver(multiDriverRides, []);
+    expect(groups.map((g) => [g.driverName, g.from, g.to, g.rides.length])).toEqual([
+      ['Ali', '2026-12-02', '2026-12-02', 1],
+      ['Zubair', '2026-12-18', '2026-12-18', 1],
+    ]);
+
+    const shortLedger = buildDailyLedger(multiDriverRides, [], 'vehicle', {
+      omitDriverSubtitle: true,
+      shortVoucherLabels: true,
+    });
+    expect(shortLedger.rows[0].subtitle).toBeNull();
+    expect(shortLedger.rows[1].remarks).toBe('V · Outstanding');
+
+    const onlyAliCash = applyLedgerPrintConfig(multiDriverRides, [], {
+      ...DEFAULT_LEDGER_PRINT_CONFIG,
+      includeVouchers: false,
+      selectedDrivers: ['Ali'],
+    });
+    expect(onlyAliCash.rides).toHaveLength(1);
+    expect(onlyAliCash.summary.cash_revenue).toBe(400);
+    expect(onlyAliCash.summary.voucher_revenue).toBe(0);
   });
 });

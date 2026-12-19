@@ -19,6 +19,7 @@ import { DailyBookingsTable } from '@/components/admin/DailyBookingsTable';
 import { DateRangePicker } from '@/components/admin/DateRangePicker';
 import { DeleteEntityModal } from '@/components/admin/DeleteEntityModal';
 import { LedgerPrintFooter, LedgerPrintHeader } from '@/components/admin/LedgerPrintHeader';
+import { LedgerPrintOptionsModal } from '@/components/admin/LedgerPrintOptionsModal';
 import { VoucherPrintSheet } from '@/components/admin/VoucherPrintSheet';
 import { AdminAddExpenseModal } from '@/components/admin/AdminAddExpenseModal';
 import { LedgerActionsMenu } from '@/components/admin/LedgerActionsMenu';
@@ -32,11 +33,15 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/components/ui/ToastProvider';
 import { readApiError } from '@/lib/http/apiError';
 import {
+  applyLedgerPrintConfig,
   fetchVehicleRangeRecords,
+  groupRangeEntriesByDriver,
   vehicleRangeCsv,
   vouchersRangeCsv,
+  type LedgerPrintConfig,
   type VehicleRangeRecords,
 } from '@/lib/data/rangeReports';
+import { formatRangeLabel } from '@/lib/data/dailyLedger';
 import { downloadCsv } from '@/lib/csv';
 import { monthOf, riyadhToday, type DateRange } from '@/lib/dates';
 import { formatAmount, formatSar } from '@/lib/format';
@@ -78,6 +83,8 @@ export function VehicleDetailClient({
   });
 
   const [printMode, setPrintMode] = useState<'ledger' | 'vouchers'>('ledger');
+  const [printOptionsOpen, setPrintOptionsOpen] = useState(false);
+  const [activePrintConfig, setActivePrintConfig] = useState<LedgerPrintConfig | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const rangeKey = `${vehicleId}:${range.start}:${range.end}:${reloadTick}`;
   const seededRangeKeyRef = useRef<string | null>(
@@ -152,12 +159,24 @@ export function VehicleDetailClient({
   };
 
   useEffect(() => {
-    const onAfterPrint = () => setPrintMode('ledger');
+    const onAfterPrint = () => {
+      setPrintMode('ledger');
+      setActivePrintConfig(null);
+    };
     window.addEventListener('afterprint', onAfterPrint);
     return () => window.removeEventListener('afterprint', onAfterPrint);
   }, []);
 
+  const triggerPrintWithConfig = (cfg: LedgerPrintConfig | null) => {
+    setActivePrintConfig(cfg);
+    setPrintMode('ledger');
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => window.print());
+    });
+  };
+
   const triggerPrintVouchers = () => {
+    setActivePrintConfig(null);
     setPrintMode('vouchers');
     requestAnimationFrame(() => {
       requestAnimationFrame(() => window.print());
@@ -306,10 +325,8 @@ export function VehicleDetailClient({
             disabled={!records || loading}
             hasVouchers={Boolean(records?.rides.some((r) => r.payment_method === 'Voucher'))}
             onExportCsv={exportCsv}
-            onPrintLedger={() => {
-              setPrintMode('ledger');
-              requestAnimationFrame(() => window.print());
-            }}
+            onOpenPrintOptions={() => setPrintOptionsOpen(true)}
+            onPrintLedger={() => triggerPrintWithConfig(null)}
             onPrintVouchers={triggerPrintVouchers}
             onExportVouchersCsv={exportVouchersCsv}
           />
@@ -404,39 +421,60 @@ export function VehicleDetailClient({
             )}
 
             <div className={printMode === 'vouchers' ? 'print:hidden space-y-6' : 'space-y-6'}>
-              {printMode === 'ledger' && (
-                <LedgerPrintHeader
-              title="VEHICLE FINANCIAL LEDGER"
-              start={range.start}
-              end={range.end}
-              details={[
-                {
-                  label: 'Vehicle',
-                  primary: `${records.vehicle.make} ${records.vehicle.model}`,
-                  secondary: records.vehicle.year ? `Model Year: ${records.vehicle.year}` : null,
-                },
-                {
-                  label: 'Plate & Status',
-                  primary: records.vehicle.plate_number,
-                  secondary: `Status: ${records.vehicle.status}`,
-                },
-                {
-                  label: 'Driver(s) in Period',
-                  primary:
-                    Array.from(
-                      new Set(
-                        [
-                          ...records.rides.map((r) => r.driver_name),
-                          ...records.expenses.map((e) => e.driver_name),
-                        ].filter((x): x is string => Boolean(x))
-                      )
-                    ).join(', ') || 'No driver activity',
-                  secondary: `${s.rides_count} booking${s.rides_count === 1 ? '' : 's'} recorded`,
-                },
-              ]}
-              summary={s}
-            />
+              {activePrintConfig?.orientation === 'landscape' && (
+                <style media="print">{`@page { size: A4 landscape; margin: 10mm; }`}</style>
               )}
+              {activePrintConfig?.orientation === 'portrait' && (
+                <style media="print">{`@page { size: A4 portrait; margin: 10mm; }`}</style>
+              )}
+
+              {printMode === 'ledger' && (() => {
+                const applied = activePrintConfig
+                  ? applyLedgerPrintConfig(records.rides, records.expenses, activePrintConfig)
+                  : null;
+                const activeRides = applied ? applied.rides : records.rides;
+                const activeExpenses = applied ? applied.expenses : records.expenses;
+                const segs = groupRangeEntriesByDriver(activeRides, activeExpenses);
+                const driverHeaderPrimary =
+                  segs.length === 0
+                    ? 'No driver activity'
+                    : segs.length === 1
+                      ? `${segs[0].driverName}${segs[0].driverCode ? ` (${segs[0].driverCode})` : ''}`
+                      : `${segs.length} Drivers (Mid-Period Change)`;
+                const driverHeaderSecondary =
+                  segs.length <= 1
+                    ? `${activeRides.length} booking${activeRides.length === 1 ? '' : 's'} recorded`
+                    : segs.map((seg) => `${seg.driverName}: ${formatRangeLabel(seg.from, seg.to)}`).join(' · ');
+
+                return (
+                  <LedgerPrintHeader
+                    title="VEHICLE FINANCIAL LEDGER"
+                    start={range.start}
+                    end={range.end}
+                    showHeader={activePrintConfig ? activePrintConfig.showHeader : true}
+                    showInfoStrip={activePrintConfig ? activePrintConfig.showHeader : true}
+                    showSummaryStrip={activePrintConfig ? activePrintConfig.showSummaryStrip : true}
+                    details={[
+                      {
+                        label: 'Vehicle',
+                        primary: `${records.vehicle.make} ${records.vehicle.model}`,
+                        secondary: records.vehicle.year ? `Model Year: ${records.vehicle.year}` : null,
+                      },
+                      {
+                        label: 'Plate & Status',
+                        primary: records.vehicle.plate_number,
+                        secondary: `Status: ${records.vehicle.status}`,
+                      },
+                      {
+                        label: segs.length > 1 ? 'Drivers in Period' : 'Driver',
+                        primary: driverHeaderPrimary,
+                        secondary: driverHeaderSecondary,
+                      },
+                    ]}
+                    summary={applied ? applied.summary : s}
+                  />
+                );
+              })()}
 
             <div className="grid gap-4 grid-cols-2 lg:grid-cols-5 print:hidden">
               {[
@@ -509,11 +547,20 @@ export function VehicleDetailClient({
               context="vehicle"
               start={range.start}
               end={range.end}
+              printConfig={activePrintConfig}
               onOpenReceipt={openReceipt}
               emptyTitle="No rides or expenses for this vehicle in the selected date range"
             />
-              <LedgerPrintFooter />
+              <LedgerPrintFooter showSignatureBlock={Boolean(activePrintConfig?.showSignatureBlock)} />
             </div>
+            <LedgerPrintOptionsModal
+              open={printOptionsOpen}
+              onOpenChange={setPrintOptionsOpen}
+              rides={records.rides}
+              expenses={records.expenses}
+              context="vehicle"
+              onConfirmPrint={triggerPrintWithConfig}
+            />
           </>
         )
       )}

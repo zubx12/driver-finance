@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Download, FileText, Printer } from 'lucide-react';
+import { ChevronDown, Download, FileText, Printer, SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 export function LedgerActionsMenu({
@@ -9,6 +9,7 @@ export function LedgerActionsMenu({
   hasVouchers,
   onExportCsv,
   onPrintLedger,
+  onOpenPrintOptions,
   onPrintVouchers,
   onExportVouchersCsv,
 }: {
@@ -16,6 +17,7 @@ export function LedgerActionsMenu({
   hasVouchers: boolean;
   onExportCsv: () => void;
   onPrintLedger: () => void;
+  onOpenPrintOptions?: () => void;
   onPrintVouchers: () => void;
   onExportVouchersCsv?: () => void;
 }) {
@@ -65,8 +67,20 @@ export function LedgerActionsMenu({
       {open && (
         <div
           role="menu"
-          className="absolute right-0 mt-1.5 w-52 rounded-xl border border-line bg-surface shadow-lg py-1.5 z-30"
+          className="absolute right-0 mt-1.5 w-56 rounded-xl border border-line bg-surface shadow-lg py-1.5 z-30"
         >
+          {onOpenPrintOptions && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => run(onOpenPrintOptions)}
+              className="w-full px-3.5 py-2 text-left text-xs font-bold text-navy dark:text-gold hover:bg-zinc-50 dark:hover:bg-zinc-900 flex items-center gap-2.5 cursor-pointer"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+              Print with Options…
+            </button>
+          )}
+
           <button
             type="button"
             role="menuitem"
@@ -74,7 +88,7 @@ export function LedgerActionsMenu({
             className="w-full px-3.5 py-2 text-left text-xs font-semibold text-ink hover:bg-zinc-50 dark:hover:bg-zinc-900 flex items-center gap-2.5 cursor-pointer"
           >
             <Printer className="h-3.5 w-3.5 text-navy dark:text-gold shrink-0" />
-            Print / PDF (Ledger)
+            Quick Print Full Ledger
           </button>
 
           <button
@@ -97,7 +111,7 @@ export function LedgerActionsMenu({
             className="w-full px-3.5 py-2 text-left text-xs font-semibold text-ink hover:bg-zinc-50 dark:hover:bg-zinc-900 disabled:opacity-45 disabled:cursor-not-allowed flex items-center gap-2.5 cursor-pointer"
           >
             <FileText className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-            Print Vouchers Only
+            Print V (Vouchers) Only
           </button>
 
           {onExportVouchersCsv && (

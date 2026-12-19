@@ -12,19 +12,21 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { DailyBookingsTable } from '@/components/admin/DailyBookingsTable';
 import { formatAmount, formatSar } from '@/lib/format';
 import type { DateRange } from '@/lib/dates';
-import type { DriverRangeRecords } from '@/lib/data/dailyLedger';
+import type { DriverRangeRecords, LedgerPrintConfig } from '@/lib/data/dailyLedger';
 
 export function DriverOverview({
   range,
   records,
   loading,
   error,
+  printConfig,
   onOpenReceipt,
 }: {
   range: DateRange;
   records: DriverRangeRecords | null;
   loading: boolean;
   error: string | null;
+  printConfig?: LedgerPrintConfig | null;
   onOpenReceipt?: (path: string) => void;
 }) {
   if (error) {
@@ -134,6 +136,7 @@ export function DriverOverview({
         context="driver"
         start={range.start}
         end={range.end}
+        printConfig={printConfig}
         onOpenReceipt={onOpenReceipt}
         emptyTitle="No rides or expenses for this driver in the selected date range"
       />

@@ -117,8 +117,129 @@ export interface DailyLedgerRow {
   remarks: string;
   paymentMethod?: string;
   paymentStatus?: string | null;
+  payerName?: string | null;
+  driverName?: string | null;
+  driverCode?: string | null;
   receiptImageUrl?: string | null;
 }
+
+export interface BuildDailyLedgerOptions {
+  omitDriverSubtitle?: boolean;
+  shortVoucherLabels?: boolean;
+}
+
+export interface LedgerDriverSegment {
+  key: string;
+  driverName: string;
+  driverCode: string | null;
+  from: string;
+  to: string;
+  rides: RangeRide[];
+  expenses: RangeExpense[];
+}
+
+export type VoucherPrintFilter = 'all' | 'outstanding' | 'collected';
+
+export interface LedgerPrintConfig {
+  includeCash: boolean;
+  includeVouchers: boolean;
+  includeExpenses: boolean;
+  voucherStatus: VoucherPrintFilter;
+  payerName: string; // 'all' or specific payer name
+  selectedDrivers: string[] | null; // null = all drivers
+  splitByDriver: boolean;
+  showHeader: boolean;
+  showSummaryStrip: boolean;
+  showSubtitles: boolean;
+  showRemarks: boolean;
+  showSignatureBlock: boolean;
+  orientation: 'portrait' | 'landscape';
+}
+
+export const DEFAULT_LEDGER_PRINT_CONFIG: LedgerPrintConfig = {
+  includeCash: true,
+  includeVouchers: true,
+  includeExpenses: true,
+  voucherStatus: 'all',
+  payerName: 'all',
+  selectedDrivers: null,
+  splitByDriver: true,
+  showHeader: true,
+  showSummaryStrip: true,
+  showSubtitles: true,
+  showRemarks: true,
+  showSignatureBlock: false,
+  orientation: 'portrait',
+};
+
+export interface LedgerPrintPreset {
+  id: 'full' | 'settlement' | 'vouchers' | 'compact';
+  label: string;
+  description: string;
+  apply: (curr: LedgerPrintConfig) => LedgerPrintConfig;
+}
+
+export const LEDGER_PRINT_PRESETS: LedgerPrintPreset[] = [
+  {
+    id: 'full',
+    label: 'Full Statement',
+    description: 'All rides, V vouchers, expenses & header',
+    apply: (curr) => ({
+      ...DEFAULT_LEDGER_PRINT_CONFIG,
+      selectedDrivers: curr.selectedDrivers,
+      splitByDriver: curr.splitByDriver,
+      orientation: curr.orientation,
+    }),
+  },
+  {
+    id: 'settlement',
+    label: 'Cash & Expenses',
+    description: 'Settlement sheet with signature lines',
+    apply: (curr) => ({
+      ...DEFAULT_LEDGER_PRINT_CONFIG,
+      includeCash: true,
+      includeVouchers: false,
+      includeExpenses: true,
+      showSignatureBlock: true,
+      selectedDrivers: curr.selectedDrivers,
+      splitByDriver: curr.splitByDriver,
+      orientation: curr.orientation,
+    }),
+  },
+  {
+    id: 'vouchers',
+    label: 'Vouchers Only (V)',
+    description: 'Company voucher statement + signatures',
+    apply: (curr) => ({
+      ...DEFAULT_LEDGER_PRINT_CONFIG,
+      includeCash: false,
+      includeVouchers: true,
+      includeExpenses: false,
+      payerName: curr.payerName,
+      voucherStatus: curr.voucherStatus,
+      showSignatureBlock: true,
+      selectedDrivers: curr.selectedDrivers,
+      splitByDriver: curr.splitByDriver,
+      orientation: curr.orientation,
+    }),
+  },
+  {
+    id: 'compact',
+    label: 'Compact Table',
+    description: 'Clean rows & totals only',
+    apply: (curr) => ({
+      ...DEFAULT_LEDGER_PRINT_CONFIG,
+      showHeader: false,
+      showSummaryStrip: false,
+      showSubtitles: false,
+      showRemarks: false,
+      showSignatureBlock: false,
+      selectedDrivers: curr.selectedDrivers,
+      splitByDriver: curr.splitByDriver,
+      orientation: 'portrait',
+    }),
+  },
+];
 
 export interface DailyLedgerModel {
   payerColumns: string[];
@@ -182,8 +303,11 @@ function toMoneyNumber(v: unknown): number {
 export function buildDailyLedger(
   rides: RangeRide[],
   expenses: RangeExpense[],
-  context: 'driver' | 'vehicle'
+  context: 'driver' | 'vehicle',
+  options?: BuildDailyLedgerOptions
 ): DailyLedgerModel {
+  const omitDriverSubtitle = options?.omitDriverSubtitle ?? false;
+  const shortVoucherLabels = options?.shortVoucherLabels ?? false;
   const payerSet = new Set<string>();
   for (const r of rides) {
     if (r.payment_method === 'Voucher') {
@@ -220,7 +344,7 @@ export function buildDailyLedger(
           : `${r.payment_method} Ride`);
 
     const driverLabel =
-      context === 'vehicle'
+      context === 'vehicle' && !omitDriverSubtitle
         ? [r.driver_name, r.driver_code ? `(${r.driver_code})` : null].filter(Boolean).join(' ') || null
         : null;
     const voucherPayerLabel = isVoucher && r.payer_name?.trim() ? r.payer_name.trim() : null;
@@ -228,14 +352,15 @@ export function buildDailyLedger(
     const noteLabel = r.notes?.trim() || null;
     const subtitle = [driverLabel, voucherPayerLabel, refLabel, noteLabel].filter(Boolean).join(' · ') || null;
 
+    const voucherTag = shortVoucherLabels ? 'V' : 'Voucher';
     const remarks = isCash
       ? 'Cash'
       : isVoucher
         ? r.payment_status === 'Outstanding'
-          ? 'Voucher · Outstanding'
+          ? `${voucherTag} · Outstanding`
           : r.payment_status === 'Collected'
-            ? 'Voucher · Collected'
-            : 'Voucher'
+            ? `${voucherTag} · Collected`
+            : voucherTag
         : r.payment_method;
 
     entries.push({
@@ -252,6 +377,9 @@ export function buildDailyLedger(
       remarks,
       paymentMethod: r.payment_method,
       paymentStatus: r.payment_status ?? null,
+      payerName: r.payer_name ?? null,
+      driverName: r.driver_name ?? null,
+      driverCode: r.driver_code ?? null,
     });
   }
 
@@ -262,7 +390,7 @@ export function buildDailyLedger(
 
     const description = [e.category, e.description?.trim()].filter(Boolean).join(' — ') || 'Expense';
     const subtitle =
-      context === 'vehicle'
+      context === 'vehicle' && !omitDriverSubtitle
         ? e.driver_name ?? null
         : e.allocation === 'Company'
           ? 'Company Cost'
@@ -288,6 +416,7 @@ export function buildDailyLedger(
       vouchersByPayer,
       expenseAmount: amount,
       remarks,
+      driverName: e.driver_name ?? null,
       receiptImageUrl: e.receipt_image_url ?? null,
     });
   }
@@ -326,6 +455,9 @@ export function buildDailyLedger(
       remarks: entry.remarks,
       paymentMethod: entry.paymentMethod,
       paymentStatus: entry.paymentStatus,
+      payerName: entry.payerName,
+      driverName: entry.driverName,
+      driverCode: entry.driverCode,
       receiptImageUrl: entry.receiptImageUrl,
     };
   });
@@ -348,6 +480,148 @@ export function buildDailyLedger(
       expenseAmount: roundedExpense,
       totalRevenue,
       netRevenue: Math.round((totalRevenue - roundedExpense) * 100) / 100,
+    },
+  };
+}
+
+/**
+ * Groups vehicle rides and expenses chronologically by driver so periods where
+ * two drivers shared a vehicle (e.g. 15 days each) render as separate driver tables.
+ */
+export function groupRangeEntriesByDriver(
+  rides: RangeRide[],
+  expenses: RangeExpense[]
+): LedgerDriverSegment[] {
+  const map = new Map<string, LedgerDriverSegment>();
+
+  const ensure = (nameRaw: string | null | undefined, code: string | null | undefined, d: string) => {
+    const clean = nameRaw?.trim() || 'Unassigned / Office';
+    const existing = map.get(clean);
+    if (existing) {
+      if (d < existing.from) existing.from = d;
+      if (d > existing.to) existing.to = d;
+      if (!existing.driverCode && code) existing.driverCode = code;
+      return existing;
+    }
+    const created: LedgerDriverSegment = {
+      key: clean,
+      driverName: clean,
+      driverCode: code ?? null,
+      from: d,
+      to: d,
+      rides: [],
+      expenses: [],
+    };
+    map.set(clean, created);
+    return created;
+  };
+
+  for (const r of rides) {
+    ensure(r.driver_name, r.driver_code, r.ride_date).rides.push(r);
+  }
+  for (const e of expenses) {
+    ensure(e.driver_name, null, e.expense_date).expenses.push(e);
+  }
+
+  return Array.from(map.values()).sort((a, b) => {
+    if (a.from !== b.from) return a.from.localeCompare(b.from);
+    return a.driverName.localeCompare(b.driverName);
+  });
+}
+
+/** Filters rides, expenses, and recomputes summary stats for a custom LedgerPrintConfig. */
+export function applyLedgerPrintConfig(
+  rides: RangeRide[],
+  expenses: RangeExpense[],
+  config: LedgerPrintConfig
+): {
+  rides: RangeRide[];
+  expenses: RangeExpense[];
+  summary: {
+    rides_count: number;
+    cash_rides: number;
+    voucher_rides: number;
+    cash_revenue: number;
+    voucher_revenue: number;
+    other_revenue: number;
+    total_revenue: number;
+    expenses_total: number;
+  };
+} {
+  const allowedDrivers =
+    config.selectedDrivers && config.selectedDrivers.length > 0
+      ? new Set(config.selectedDrivers)
+      : null;
+
+  const filteredRides = rides.filter((r) => {
+    const dKey = r.driver_name?.trim() || 'Unassigned / Office';
+    if (allowedDrivers && !allowedDrivers.has(dKey)) return false;
+
+    const isCash = r.payment_method === 'Cash';
+    const isVoucher = r.payment_method === 'Voucher';
+    if (isCash) return config.includeCash;
+    if (isVoucher) {
+      if (!config.includeVouchers) return false;
+      if (config.voucherStatus === 'outstanding' && r.payment_status !== 'Outstanding') {
+        return false;
+      }
+      if (config.voucherStatus === 'collected' && r.payment_status !== 'Collected') {
+        return false;
+      }
+      if (config.payerName !== 'all' && payerColumnKey(r) !== config.payerName) {
+        return false;
+      }
+      return true;
+    }
+    return config.includeCash;
+  });
+
+  const filteredExpenses = config.includeExpenses
+    ? expenses.filter((e) => {
+        const dKey = e.driver_name?.trim() || 'Unassigned / Office';
+        return !allowedDrivers || allowedDrivers.has(dKey);
+      })
+    : [];
+
+  let cashRevenue = 0;
+  let voucherRevenue = 0;
+  let otherRevenue = 0;
+  let cashRides = 0;
+  let voucherRides = 0;
+
+  for (const r of filteredRides) {
+    const amt = toMoneyNumber(r.amount);
+    if (r.payment_method === 'Cash') {
+      cashRevenue += amt;
+      cashRides += 1;
+    } else if (r.payment_method === 'Voucher') {
+      voucherRevenue += amt;
+      voucherRides += 1;
+    } else {
+      otherRevenue += amt;
+    }
+  }
+
+  let expensesTotal = 0;
+  for (const e of filteredExpenses) {
+    expensesTotal += toMoneyNumber(e.amount);
+  }
+
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const totalRevenue = r2(cashRevenue + voucherRevenue + otherRevenue);
+
+  return {
+    rides: filteredRides,
+    expenses: filteredExpenses,
+    summary: {
+      rides_count: filteredRides.length,
+      cash_rides: cashRides,
+      voucher_rides: voucherRides,
+      cash_revenue: r2(cashRevenue),
+      voucher_revenue: r2(voucherRevenue),
+      other_revenue: r2(otherRevenue),
+      total_revenue: totalRevenue,
+      expenses_total: r2(expensesTotal),
     },
   };
 }

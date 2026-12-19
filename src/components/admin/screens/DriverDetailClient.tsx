@@ -14,6 +14,7 @@ import { DriverProfileCard } from '@/components/admin/DriverProfileCard';
 import { DriverOverview } from '@/components/admin/DriverOverview';
 import { DateRangePicker } from '@/components/admin/DateRangePicker';
 import { LedgerPrintFooter, LedgerPrintHeader } from '@/components/admin/LedgerPrintHeader';
+import { LedgerPrintOptionsModal } from '@/components/admin/LedgerPrintOptionsModal';
 import { VoucherPrintSheet } from '@/components/admin/VoucherPrintSheet';
 import { AdminAddExpenseModal } from '@/components/admin/AdminAddExpenseModal';
 import { LedgerActionsMenu } from '@/components/admin/LedgerActionsMenu';
@@ -24,6 +25,7 @@ import { DriverSettlementsPay } from '@/components/admin/DriverSettlementsPay';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { riyadhToday, monthOf, type DateRange } from '@/lib/dates';
+import { applyLedgerPrintConfig, type LedgerPrintConfig } from '@/lib/data/dailyLedger';
 import {
   driverRangeCsv,
   fetchDriverLiveBalance,
@@ -246,6 +248,8 @@ export function DriverDetailClient({
   const [actionError, setActionError] = useState<string | null>(null);
   const [loading, setLoading] = useState(!initialProfile);
   const [printMode, setPrintMode] = useState<'ledger' | 'vouchers'>('ledger');
+  const [printOptionsOpen, setPrintOptionsOpen] = useState(false);
+  const [activePrintConfig, setActivePrintConfig] = useState<LedgerPrintConfig | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const [financeRefreshKey, setFinanceRefreshKey] = useState(0);
   const seededRangeKeyRef = useRef<string | null>(
@@ -340,12 +344,24 @@ export function DriverDetailClient({
   };
 
   useEffect(() => {
-    const onAfterPrint = () => setPrintMode('ledger');
+    const onAfterPrint = () => {
+      setPrintMode('ledger');
+      setActivePrintConfig(null);
+    };
     window.addEventListener('afterprint', onAfterPrint);
     return () => window.removeEventListener('afterprint', onAfterPrint);
   }, []);
 
+  const triggerPrintWithConfig = (cfg: LedgerPrintConfig | null) => {
+    setActivePrintConfig(cfg);
+    setPrintMode('ledger');
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => window.print());
+    });
+  };
+
   const triggerPrintVouchers = () => {
+    setActivePrintConfig(null);
     setPrintMode('vouchers');
     requestAnimationFrame(() => {
       requestAnimationFrame(() => window.print());
@@ -568,11 +584,21 @@ export function DriverDetailClient({
             />
           )}
 
+          {activePrintConfig?.orientation === 'landscape' && (
+            <style media="print">{`@page { size: A4 landscape; margin: 10mm; }`}</style>
+          )}
+          {activePrintConfig?.orientation === 'portrait' && (
+            <style media="print">{`@page { size: A4 portrait; margin: 10mm; }`}</style>
+          )}
+
           {rangeRecords && printMode === 'ledger' && (
             <LedgerPrintHeader
               title="DRIVER FINANCIAL LEDGER"
               start={range.start}
               end={range.end}
+              showHeader={activePrintConfig ? activePrintConfig.showHeader : true}
+              showInfoStrip={activePrintConfig ? activePrintConfig.showHeader : true}
+              showSummaryStrip={activePrintConfig ? activePrintConfig.showSummaryStrip : true}
               details={[
                 {
                   label: 'Driver',
@@ -618,7 +644,12 @@ export function DriverDetailClient({
                     : null,
                 },
               ]}
-              summary={rangeRecords.summary}
+              summary={
+                activePrintConfig
+                  ? applyLedgerPrintConfig(rangeRecords.rides, rangeRecords.expenses, activePrintConfig)
+                      .summary
+                  : rangeRecords.summary
+              }
             />
           )}
 
@@ -633,10 +664,8 @@ export function DriverDetailClient({
                     rangeRecords?.rides.some((r) => r.payment_method === 'Voucher')
                   )}
                   onExportCsv={exportRangeCsv}
-                  onPrintLedger={() => {
-                    setPrintMode('ledger');
-                    requestAnimationFrame(() => window.print());
-                  }}
+                  onOpenPrintOptions={() => setPrintOptionsOpen(true)}
+                  onPrintLedger={() => triggerPrintWithConfig(null)}
                   onPrintVouchers={triggerPrintVouchers}
                   onExportVouchersCsv={exportVouchersCsv}
                 />
@@ -651,15 +680,16 @@ export function DriverDetailClient({
 
           <div className={printMode === 'vouchers' ? 'print:hidden space-y-5' : 'space-y-5'}>
             <DriverOverview
-            range={range}
-            records={rangeRecords}
-            loading={rangeLoading}
-            error={rangeError}
-            onOpenReceipt={openReceipt}
-          />
+              range={range}
+              records={rangeRecords}
+              loading={rangeLoading}
+              error={rangeError}
+              printConfig={activePrintConfig}
+              onOpenReceipt={openReceipt}
+            />
 
           {outstandingRides.length > 0 && (
-            <Card className="border-amber-200 dark:border-amber-800 bg-amber-50/30 dark:bg-amber-950/10">
+            <Card className="border-amber-200 dark:border-amber-800 bg-amber-50/30 dark:bg-amber-950/10 print:hidden">
               <CardHeader className="pb-3">
                 <CardTitle className="text-sm font-semibold flex items-center gap-2">
                   <FileText className="h-4 w-4 text-amber-600" />
@@ -714,8 +744,18 @@ export function DriverDetailClient({
             </Card>
           )}
 
-            <LedgerPrintFooter />
+            <LedgerPrintFooter showSignatureBlock={Boolean(activePrintConfig?.showSignatureBlock)} />
           </div>
+          {rangeRecords && (
+            <LedgerPrintOptionsModal
+              open={printOptionsOpen}
+              onOpenChange={setPrintOptionsOpen}
+              rides={rangeRecords.rides}
+              expenses={rangeRecords.expenses}
+              context="driver"
+              onConfirmPrint={triggerPrintWithConfig}
+            />
+          )}
         </div>
       )}
 

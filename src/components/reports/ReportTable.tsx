@@ -1,17 +1,41 @@
 import type { ReactNode } from 'react';
-
 import { formatSignedAmount } from '@/lib/format';
-
-// Plain, print-friendly building blocks for the monthly reports (Phase 7F).
 
 export const money = (n: number | null | undefined) =>
   n == null ? '–' : formatSignedAmount(n);
 
-export function ReportSection({ title, children, note }: { title: string; children: ReactNode; note?: string }) {
+export type ReportAccent = 'navy' | 'emerald' | 'amber' | 'rose';
+
+const ACCENT_BAR: Record<ReportAccent, string> = {
+  navy: 'border-l-navy dark:border-l-gold bg-navy/5 dark:bg-slate-900/50 text-navy dark:text-gold',
+  emerald: 'border-l-emerald-600 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300',
+  amber: 'border-l-amber-600 bg-amber-50/70 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300',
+  rose: 'border-l-rose-600 bg-rose-50/70 dark:bg-rose-950/30 text-rose-800 dark:text-rose-300',
+};
+
+export function ReportSection({
+  title,
+  children,
+  note,
+  accent = 'navy',
+}: {
+  title: string;
+  children: ReactNode;
+  note?: string;
+  accent?: ReportAccent;
+}) {
   return (
-    <section className="space-y-2 break-inside-avoid-page">
-      <h2 className="text-base font-bold border-b border-zinc-300 dark:border-zinc-700 print:border-black pb-1">{title}</h2>
-      {note && <p className="text-xs text-zinc-500 print:text-zinc-700">{note}</p>}
+    <section className="space-y-2.5 break-inside-avoid-page">
+      <div
+        className={`border-l-4 rounded-r-lg px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 [print-color-adjust:exact] ${ACCENT_BAR[accent]}`}
+      >
+        <h2 className="text-sm font-bold tracking-tight">{title}</h2>
+        {note && (
+          <p className="text-xs font-medium text-zinc-600 dark:text-zinc-300 print:text-zinc-700 tabular-nums">
+            {note}
+          </p>
+        )}
+      </div>
       {children}
     </section>
   );
@@ -24,37 +48,66 @@ export interface Column<T> {
   num?: boolean;
 }
 
-export function ReportTable<T>({ rows, columns, empty, footer }: {
+export function ReportTable<T>({
+  rows,
+  columns,
+  empty,
+  footer,
+}: {
   rows: T[];
   columns: Column<T>[];
   empty?: string;
   footer?: ReactNode[];
 }) {
-  if (rows.length === 0) return <p className="text-sm text-zinc-500 print:text-zinc-700">{empty ?? 'None.'}</p>;
+  if (rows.length === 0) {
+    return (
+      <p className="text-xs text-zinc-500 print:text-zinc-700 px-1">
+        {empty ?? 'None.'}
+      </p>
+    );
+  }
   return (
-    <div className="overflow-x-auto print:overflow-visible">
+    <div className="overflow-x-auto print:overflow-visible rounded-lg border border-zinc-200 dark:border-zinc-800 print:border-slate-300">
       <table className="w-full text-xs border-collapse">
         <thead>
-          <tr className="border-b border-zinc-300 dark:border-zinc-700 print:border-black">
-            {columns.map(c => (
-              <th key={c.label} className={`py-1 px-1.5 font-semibold text-zinc-600 dark:text-zinc-400 print:text-black ${c.num ? 'text-right' : 'text-left'}`}>{c.label}</th>
+          <tr className="bg-navy text-white [print-color-adjust:exact]">
+            {columns.map((c) => (
+              <th
+                key={c.label}
+                className={`py-2 px-2.5 font-semibold whitespace-nowrap ${c.num ? 'text-right' : 'text-left'}`}
+              >
+                {c.label}
+              </th>
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800 print:divide-slate-200">
           {rows.map((r, i) => (
-            <tr key={i} className="border-b border-zinc-100 dark:border-zinc-800 print:border-zinc-300 break-inside-avoid">
-              {columns.map(c => (
-                <td key={c.label} className={`py-1 px-1.5 align-top ${c.num ? 'text-right tabular-nums whitespace-nowrap' : ''}`}>{c.cell(r)}</td>
+            <tr
+              key={i}
+              className="even:bg-slate-50/70 dark:even:bg-zinc-900/40 print:even:bg-slate-50 [print-color-adjust:exact] break-inside-avoid"
+            >
+              {columns.map((c) => (
+                <td
+                  key={c.label}
+                  className={`py-1.5 px-2.5 align-top ${c.num ? 'text-right tabular-nums whitespace-nowrap font-medium' : ''}`}
+                >
+                  {c.cell(r)}
+                </td>
               ))}
             </tr>
           ))}
         </tbody>
         {footer && (
           <tfoot>
-            <tr className="border-t-2 border-zinc-300 dark:border-zinc-700 print:border-black font-bold">
+            <tr className="bg-navy/5 dark:bg-slate-900/70 border-t-2 border-navy/25 print:border-slate-400 font-bold [print-color-adjust:exact]">
               {footer.map((f, i) => (
-                <td key={i} className={`py-1 px-1.5 ${columns[i]?.num ? 'text-right tabular-nums whitespace-nowrap' : ''}`}>{f}</td>
+                <td
+                  key={i}
+                  className={`py-2 px-2.5 ${columns[i]?.num ? 'text-right tabular-nums whitespace-nowrap' : ''}`}
+                >
+                  {f}
+                </td>
               ))}
             </tr>
           </tfoot>
@@ -65,17 +118,74 @@ export function ReportTable<T>({ rows, columns, empty, footer }: {
 }
 
 /** Label / value lines, e.g. the payout calculation. */
-export function ReportLines({ lines }: { lines: { label: string; value: number | null; bold?: boolean; hint?: string }[] }) {
+export function ReportLines({
+  lines,
+}: {
+  lines: { label: string; value: number | null; bold?: boolean; hint?: string }[];
+}) {
   return (
-    <table className="w-full max-w-md text-sm">
-      <tbody>
-        {lines.map(l => (
-          <tr key={l.label} className={l.bold ? 'font-bold border-t border-zinc-300 dark:border-zinc-700 print:border-black' : ''}>
-            <td className="py-0.5 pr-4">{l.label}{l.hint && <span className="text-xs text-zinc-500 print:text-zinc-700"> ({l.hint})</span>}</td>
-            <td className="py-0.5 text-right tabular-nums">{money(l.value)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 print:border-slate-300 overflow-hidden max-w-md">
+      <table className="w-full text-sm">
+        <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+          {lines.map((l) => (
+            <tr
+              key={l.label}
+              className={
+                l.bold
+                  ? 'bg-navy/5 dark:bg-slate-900/70 font-bold border-t-2 border-navy/30 print:border-slate-400 [print-color-adjust:exact]'
+                  : ''
+              }
+            >
+              <td className="py-1.5 px-3">
+                {l.label}
+                {l.hint && (
+                  <span className="text-xs text-zinc-500 print:text-zinc-700"> ({l.hint})</span>
+                )}
+              </td>
+              <td
+                className={`py-1.5 px-3 text-right tabular-nums ${
+                  l.value != null && l.value < 0 ? 'text-rose-700 dark:text-rose-400' : ''
+                }`}
+              >
+                {money(l.value)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function ReportSignatureFooter({
+  showSignatureBlock = false,
+}: {
+  showSignatureBlock?: boolean;
+}) {
+  return (
+    <footer className="space-y-4 pt-4">
+      {showSignatureBlock && (
+        <div className="grid grid-cols-3 gap-8 pt-6 border-t border-slate-300 text-center text-[11px] text-slate-600 dark:text-zinc-400 break-inside-avoid">
+          <div>
+            <div className="h-10 border-b border-slate-400" />
+            <p className="font-semibold mt-1.5">Prepared By (Admin)</p>
+          </div>
+          <div>
+            <div className="h-10 border-b border-slate-400" />
+            <p className="font-semibold mt-1.5">Driver Signature</p>
+          </div>
+          <div>
+            <div className="h-10 border-b border-slate-400" />
+            <p className="font-semibold mt-1.5">Office Approval / Stamp</p>
+          </div>
+        </div>
+      )}
+      <div className="flex items-center justify-between text-[10px] text-zinc-400 print:text-zinc-600 border-t border-zinc-200 dark:border-zinc-800 print:border-slate-300 pt-2">
+        <span>Driver Finance · Riyadh Time (UTC+3)</span>
+        <span>
+          Printed {new Date().toLocaleString('en-GB', { timeZone: 'Asia/Riyadh' })}
+        </span>
+      </div>
+    </footer>
   );
 }

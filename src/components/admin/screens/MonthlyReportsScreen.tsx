@@ -37,22 +37,26 @@ const reportCache = new Map<
 let cachedOptions: ReportsOptionsData | null = null;
 
 const VEHICLE_SECTION_LABELS: { key: keyof VehicleReportPrintSections; label: string }[] = [
+  { key: 'summaryCards', label: 'Color Summary' },
   { key: 'drivers', label: 'Drivers' },
   { key: 'dailySummary', label: 'Daily Totals' },
-  { key: 'rides', label: 'All Rides (Itemized)' },
-  { key: 'vouchers', label: 'Vouchers' },
+  { key: 'rides', label: 'All Rides' },
+  { key: 'vouchers', label: 'V (Vouchers)' },
   { key: 'expenses', label: 'Expenses' },
   { key: 'adjustments', label: 'Corrections' },
   { key: 'payout', label: 'Driver Pay & Net' },
 ];
 
 const DRIVER_SECTION_LABELS: { key: keyof DriverStatementPrintSections; label: string }[] = [
+  { key: 'summaryCards', label: 'Color Summary' },
   { key: 'settlement', label: 'Settlement' },
   { key: 'cashRides', label: 'Cash Rides' },
-  { key: 'vouchersCollected', label: 'Vouchers Collected' },
+  { key: 'vouchersCollected', label: 'V Collected' },
   { key: 'expensesPaid', label: 'Expenses Paid' },
   { key: 'handovers', label: 'Cash Handovers' },
 ];
+
+type ReportPresetId = 'full' | 'summary' | 'revenue' | 'costs' | 'custom';
 
 export default function AdminReportsPage({
   initialOptions,
@@ -97,6 +101,9 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
   const [driverSections, setDriverSections] = useState<DriverStatementPrintSections>(
     DEFAULT_DRIVER_PRINT_SECTIONS
   );
+  const [reportPreset, setReportPreset] = useState<ReportPresetId>('full');
+  const [selectedDrivers, setSelectedDrivers] = useState<string[] | null>(null);
+  const [orientation, setOrientation] = useState<'portrait' | 'landscape'>('portrait');
 
   useEffect(() => {
     if (initialOptions) {
@@ -195,6 +202,7 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
   const choose = (k: Kind, id: string) => {
     const key = `${k}:${id}:${month}`;
     if (id && !reportCache.has(key)) setLoading(true);
+    setSelectedDrivers(null);
     if (k === 'vehicle') setVehicleId(id);
     else setDriverId(id);
   };
@@ -204,6 +212,7 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
     setReport(null);
     setStatement(null);
     setError(null);
+    setSelectedDrivers(null);
     const id = k === 'vehicle' ? vehicleId : driverId;
     setLoading(Boolean(id) && !reportCache.has(`${k}:${id}:${month}`));
     setKind(k);
@@ -211,6 +220,7 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
 
   const changeMonth = (m: string) => {
     if (!m || m === month) return;
+    setSelectedDrivers(null);
     setLoading(Boolean(selectedId) && !reportCache.has(`${kind}:${selectedId}:${m}`));
     setMonth(m);
   };
@@ -233,16 +243,126 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
   };
 
   const toggleVehicleSection = (key: keyof VehicleReportPrintSections) => {
+    setReportPreset('custom');
     setVehicleSections((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   const toggleDriverSection = (key: keyof DriverStatementPrintSections) => {
+    setReportPreset('custom');
     setDriverSections((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const resetAllSections = () => {
-    if (kind === 'vehicle') setVehicleSections(DEFAULT_VEHICLE_PRINT_SECTIONS);
-    else setDriverSections(DEFAULT_DRIVER_PRINT_SECTIONS);
+  const applyPreset = (preset: Exclude<ReportPresetId, 'custom'>) => {
+    setReportPreset(preset);
+    if (kind === 'vehicle') {
+      setVehicleSections((prev) => {
+        const shared = {
+          splitByDriver: prev.splitByDriver,
+          hideEmptySections: prev.hideEmptySections,
+          showSignatureBlock: preset === 'summary' ? true : prev.showSignatureBlock,
+        };
+        if (preset === 'full') return { ...DEFAULT_VEHICLE_PRINT_SECTIONS, ...shared };
+        if (preset === 'summary') {
+          return {
+            ...shared,
+            summaryCards: true,
+            drivers: true,
+            dailySummary: false,
+            rides: false,
+            vouchers: false,
+            expenses: false,
+            adjustments: false,
+            payout: true,
+          };
+        }
+        if (preset === 'revenue') {
+          return {
+            ...shared,
+            summaryCards: true,
+            drivers: false,
+            dailySummary: true,
+            rides: true,
+            vouchers: true,
+            expenses: false,
+            adjustments: false,
+            payout: false,
+          };
+        }
+        return {
+          ...shared,
+          summaryCards: true,
+          drivers: false,
+          dailySummary: false,
+          rides: false,
+          vouchers: false,
+          expenses: true,
+          adjustments: true,
+          payout: true,
+        };
+      });
+    } else {
+      setDriverSections((prev) => {
+        const shared = {
+          hideEmptySections: prev.hideEmptySections,
+          showSignatureBlock: preset === 'summary' ? true : prev.showSignatureBlock,
+        };
+        if (preset === 'full') return { ...DEFAULT_DRIVER_PRINT_SECTIONS, ...shared };
+        if (preset === 'summary') {
+          return {
+            ...shared,
+            summaryCards: true,
+            settlement: true,
+            cashRides: false,
+            vouchersCollected: false,
+            expensesPaid: false,
+            handovers: true,
+          };
+        }
+        if (preset === 'revenue') {
+          return {
+            ...shared,
+            summaryCards: true,
+            settlement: false,
+            cashRides: true,
+            vouchersCollected: true,
+            expensesPaid: false,
+            handovers: false,
+          };
+        }
+        return {
+          ...shared,
+          summaryCards: true,
+          settlement: true,
+          cashRides: false,
+          vouchersCollected: false,
+          expensesPaid: true,
+          handovers: true,
+        };
+      });
+    }
+  };
+
+  const resetAllSections = () => applyPreset('full');
+
+  const vehicleDriverOptions = (() => {
+    if (kind !== 'vehicle' || !report) return [];
+    const set = new Set<string>();
+    for (const d of report.drivers) set.add(d.driver);
+    for (const x of report.rides ?? []) if (x.driver) set.add(x.driver);
+    for (const e of report.expenses) if (e.driver) set.add(e.driver);
+    return Array.from(set);
+  })();
+
+  const toggleDriverFilter = (name: string) => {
+    const current = new Set(selectedDrivers ?? vehicleDriverOptions);
+    if (current.has(name)) {
+      if (current.size <= 1) return;
+      current.delete(name);
+    } else {
+      current.add(name);
+    }
+    const next = Array.from(current);
+    setSelectedDrivers(next.length === vehicleDriverOptions.length ? null : next);
   };
 
   return (
@@ -312,11 +432,35 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
             </div>
           </div>
 
-          <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-                Include in view &amp; print
-              </span>
+          <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
+            {/* 1-Click Print Presets */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mr-1">
+                  Quick Print:
+                </span>
+                {(
+                  [
+                    ['full', 'Full Report'],
+                    ['summary', 'Summary Only (1-Page)'],
+                    ['revenue', 'Rides & V'],
+                    ['costs', 'Expenses & Pay'],
+                  ] as const
+                ).map(([pid, label]) => (
+                  <button
+                    key={pid}
+                    type="button"
+                    onClick={() => applyPreset(pid)}
+                    className={`px-2.5 py-1 rounded-lg border text-xs font-semibold cursor-pointer ${
+                      reportPreset === pid
+                        ? 'bg-navy text-white border-navy'
+                        : 'border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               <button
                 type="button"
                 onClick={resetAllSections}
@@ -325,6 +469,8 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
                 Select all
               </button>
             </div>
+
+            {/* Section Checkpoints */}
             <div className="flex flex-wrap gap-2">
               {kind === 'vehicle'
                 ? VEHICLE_SECTION_LABELS.map((item) => {
@@ -370,6 +516,104 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
                     );
                   })}
             </div>
+
+            {/* Layout, Signatures & Per-Driver Split Checkpoints */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 cursor-pointer font-medium">
+                  <input
+                    type="checkbox"
+                    checked={
+                      kind === 'vehicle'
+                        ? vehicleSections.hideEmptySections
+                        : driverSections.hideEmptySections
+                    }
+                    onChange={() =>
+                      kind === 'vehicle'
+                        ? toggleVehicleSection('hideEmptySections')
+                        : toggleDriverSection('hideEmptySections')
+                    }
+                    className="h-3.5 w-3.5 accent-navy"
+                  />
+                  Hide empty sections
+                </label>
+
+                <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 cursor-pointer font-medium">
+                  <input
+                    type="checkbox"
+                    checked={
+                      kind === 'vehicle'
+                        ? vehicleSections.showSignatureBlock
+                        : driverSections.showSignatureBlock
+                    }
+                    onChange={() =>
+                      kind === 'vehicle'
+                        ? toggleVehicleSection('showSignatureBlock')
+                        : toggleDriverSection('showSignatureBlock')
+                    }
+                    className="h-3.5 w-3.5 accent-navy"
+                  />
+                  Signature lines
+                </label>
+
+                {kind === 'vehicle' && vehicleDriverOptions.length > 1 && (
+                  <>
+                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-navy/30 bg-navy/5 text-navy dark:text-gold cursor-pointer font-semibold">
+                      <input
+                        type="checkbox"
+                        checked={vehicleSections.splitByDriver}
+                        onChange={() => toggleVehicleSection('splitByDriver')}
+                        className="h-3.5 w-3.5 accent-navy"
+                      />
+                      Separate table per driver
+                    </label>
+
+                    {vehicleDriverOptions.map((dName) => {
+                      const active = !selectedDrivers || selectedDrivers.includes(dName);
+                      return (
+                        <label
+                          key={dName}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border cursor-pointer ${
+                            active
+                              ? 'border-emerald-300 bg-emerald-50/70 text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300 font-semibold'
+                              : 'border-zinc-200 text-zinc-500'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={active}
+                            onChange={() => toggleDriverFilter(dName)}
+                            className="h-3.5 w-3.5 accent-navy"
+                          />
+                          {dName}
+                        </label>
+                      );
+                    })}
+                  </>
+                )}
+              </div>
+
+              <div className="inline-flex rounded-lg border border-zinc-200 dark:border-zinc-700 p-0.5 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setOrientation('portrait')}
+                  className={`px-2 py-0.5 rounded cursor-pointer ${
+                    orientation === 'portrait' ? 'bg-navy text-white' : 'text-zinc-500'
+                  }`}
+                >
+                  Portrait
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOrientation('landscape')}
+                  className={`px-2 py-0.5 rounded cursor-pointer ${
+                    orientation === 'landscape' ? 'bg-navy text-white' : 'text-zinc-500'
+                  }`}
+                >
+                  Landscape
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -380,6 +624,8 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
           </div>
         )}
       </div>
+
+      <style media="print">{`@page { size: A4 ${orientation}; margin: 10mm; }`}</style>
 
       {!selectedId ? (
         <div className="text-center text-zinc-400 py-16 text-sm print:hidden">
@@ -392,6 +638,7 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
           <VehicleMonthReportView
             r={report}
             sections={vehicleSections}
+            selectedDrivers={selectedDrivers}
             onReceipt={setReceiptPath}
             onInspectEntry={setInspectedEntry}
           />
