@@ -3,9 +3,10 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Search, Edit, Receipt, Car, ImageIcon } from 'lucide-react';
+import { Search, Eye, Receipt, Car, ImageIcon } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { ReceiptModal } from '@/components/admin/ReceiptModal';
+import { EntryDetailModal } from '@/components/admin/EntryDetailModal';
 import { FleetPaginationBar } from '@/components/admin/FleetPaginationBar';
 import { formatSar } from '@/lib/format';
 import type {
@@ -36,6 +37,7 @@ export default function AdminTransactionsPage({
   const [totalCount, setTotalCount] = useState(initialData?.total ?? 0);
   const [totalPages, setTotalPages] = useState(initialData?.totalPages ?? 1);
   const [receiptPath, setReceiptPath] = useState<string | null>(null);
+  const [inspectLookup, setInspectLookup] = useState<{ type: 'ride' | 'expense'; id: string } | null>(null);
 
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const seededRef = useRef(Boolean(initialData));
@@ -241,10 +243,15 @@ export default function AdminTransactionsPage({
                           variant="outline"
                           size="sm"
                           className="h-8 rounded-lg text-xs"
-                          disabled
+                          onClick={() =>
+                            setInspectLookup({
+                              type: trx.type === 'Ride' ? 'ride' : 'expense',
+                              id: trx.rawId,
+                            })
+                          }
                         >
-                          <Edit className="h-3.5 w-3.5 mr-1.5" />
-                          Admin Edit
+                          <Eye className="h-3.5 w-3.5 mr-1.5" />
+                          Details
                         </Button>
                       </td>
                     </tr>
@@ -270,6 +277,14 @@ export default function AdminTransactionsPage({
           )}
         </CardContent>
       </Card>
+      <EntryDetailModal
+        lookup={inspectLookup}
+        onClose={() => setInspectLookup(null)}
+        onOpenReceipt={(path) => {
+          setInspectLookup(null);
+          setReceiptPath(path);
+        }}
+      />
       <ReceiptModal path={receiptPath} onClose={() => setReceiptPath(null)} />
     </div>
   );

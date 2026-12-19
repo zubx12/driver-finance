@@ -1,8 +1,9 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { FileSpreadsheet, Image as ImageIcon } from 'lucide-react';
+import { Eye, FileSpreadsheet, Image as ImageIcon } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { EntryDetailModal } from '@/components/admin/EntryDetailModal';
 import { formatAmount, formatSar } from '@/lib/format';
 import {
   buildDailyLedger,
@@ -33,6 +34,7 @@ export function DailyBookingsTable({
   emptyTitle?: string;
 }) {
   const [filter, setFilter] = useState<LedgerFilter>('all');
+  const [inspectLookup, setInspectLookup] = useState<{ type: 'ride' | 'expense'; id: string } | null>(null);
 
   const ledger = useMemo(
     () => buildDailyLedger(rides, expenses, context),
@@ -220,6 +222,20 @@ export function DailyBookingsTable({
                             Receipt
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setInspectLookup({
+                              type: row.kind,
+                              id: row.id,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-line text-[11px] font-semibold text-ink-soft hover:text-navy dark:hover:text-gold hover:bg-zinc-100 dark:hover:bg-zinc-800 print:hidden cursor-pointer"
+                          title="Inspect full entry details"
+                        >
+                          <Eye className="h-3 w-3" />
+                          Details
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -255,6 +271,18 @@ export function DailyBookingsTable({
           </div>
         )}
       </CardContent>
+      <EntryDetailModal
+        lookup={inspectLookup}
+        onClose={() => setInspectLookup(null)}
+        onOpenReceipt={
+          onOpenReceipt
+            ? (path) => {
+                setInspectLookup(null);
+                onOpenReceipt(path);
+              }
+            : undefined
+        }
+      />
     </Card>
   );
 }

@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AlertCircle, Download, Printer } from 'lucide-react';
 import { ReceiptModal } from '@/components/admin/ReceiptModal';
-import { currentMonth, previousMonth } from '@/lib/data/settlements';
+import { EntryDetailModal, type EntryDetailData } from '@/components/admin/EntryDetailModal';
+import { currentMonth } from '@/lib/data/settlements';
 import {
   driverStatementCsv,
   vehicleReportCsv,
@@ -14,8 +15,16 @@ import {
   type VehicleMonthReport,
 } from '@/lib/data/reports';
 import { downloadCsv } from '@/lib/csv';
-import { VehicleMonthReportView } from '@/components/reports/VehicleMonthReportView';
-import { DriverStatementView } from '@/components/reports/DriverStatementView';
+import {
+  DEFAULT_VEHICLE_PRINT_SECTIONS,
+  VehicleMonthReportView,
+  type VehicleReportPrintSections,
+} from '@/components/reports/VehicleMonthReportView';
+import {
+  DEFAULT_DRIVER_PRINT_SECTIONS,
+  DriverStatementView,
+  type DriverStatementPrintSections,
+} from '@/components/reports/DriverStatementView';
 import type { ReportSelectOption, ReportsOptionsData } from '@/lib/admin/adminPanelTypes';
 
 type Kind = 'vehicle' | 'driver';
@@ -26,6 +35,24 @@ const reportCache = new Map<
   { at: number; kind: Kind; data: VehicleMonthReport | DriverStatement }
 >();
 let cachedOptions: ReportsOptionsData | null = null;
+
+const VEHICLE_SECTION_LABELS: { key: keyof VehicleReportPrintSections; label: string }[] = [
+  { key: 'drivers', label: 'Drivers' },
+  { key: 'dailySummary', label: 'Daily Totals' },
+  { key: 'rides', label: 'All Rides (Itemized)' },
+  { key: 'vouchers', label: 'Vouchers' },
+  { key: 'expenses', label: 'Expenses' },
+  { key: 'adjustments', label: 'Corrections' },
+  { key: 'payout', label: 'Driver Pay & Net' },
+];
+
+const DRIVER_SECTION_LABELS: { key: keyof DriverStatementPrintSections; label: string }[] = [
+  { key: 'settlement', label: 'Settlement' },
+  { key: 'cashRides', label: 'Cash Rides' },
+  { key: 'vouchersCollected', label: 'Vouchers Collected' },
+  { key: 'expensesPaid', label: 'Expenses Paid' },
+  { key: 'handovers', label: 'Cash Handovers' },
+];
 
 export default function AdminReportsPage({
   initialOptions,
@@ -47,7 +74,7 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
 
   const [kind, setKind] = useState<Kind>(linkKind);
   const [month, setMonth] = useState(
-    /^\d{4}-\d{2}$/.test(linkMonth) ? linkMonth : previousMonth()
+    /^\d{4}-\d{2}$/.test(linkMonth) ? linkMonth : currentMonth()
   );
   const [vehicles, setVehicles] = useState<ReportSelectOption[]>(
     initialOptions?.vehicles ?? cachedOptions?.vehicles ?? []
@@ -62,6 +89,14 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
   const [loading, setLoading] = useState(Boolean(linkTarget));
   const [error, setError] = useState<string | null>(null);
   const [receiptPath, setReceiptPath] = useState<string | null>(null);
+  const [inspectedEntry, setInspectedEntry] = useState<EntryDetailData | null>(null);
+
+  const [vehicleSections, setVehicleSections] = useState<VehicleReportPrintSections>(
+    DEFAULT_VEHICLE_PRINT_SECTIONS
+  );
+  const [driverSections, setDriverSections] = useState<DriverStatementPrintSections>(
+    DEFAULT_DRIVER_PRINT_SECTIONS
+  );
 
   useEffect(() => {
     if (initialOptions) {
@@ -197,68 +232,144 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
     }
   };
 
+  const toggleVehicleSection = (key: keyof VehicleReportPrintSections) => {
+    setVehicleSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const toggleDriverSection = (key: keyof DriverStatementPrintSections) => {
+    setDriverSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const resetAllSections = () => {
+    if (kind === 'vehicle') setVehicleSections(DEFAULT_VEHICLE_PRINT_SECTIONS);
+    else setDriverSections(DEFAULT_DRIVER_PRINT_SECTIONS);
+  };
+
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
       <div className="space-y-4 print:hidden">
         <header>
           <h1 className="text-3xl font-bold tracking-tight">Monthly Reports</h1>
           <p className="text-zinc-500 dark:text-zinc-400">
-            Everything for one vehicle or driver in a month. Print it, save it as PDF, or download a CSV for Excel.
+            Everything for one vehicle or driver in a month. Choose which details to view, print, or save as PDF.
           </p>
         </header>
 
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="flex rounded-lg border border-zinc-300 dark:border-zinc-700 overflow-hidden h-9">
-            {(['vehicle', 'driver'] as Kind[]).map((k) => (
-              <button
-                key={k}
-                onClick={() => switchKind(k)}
-                className={`px-3 text-sm ${
-                  kind === k ? 'bg-navy text-white' : 'text-zinc-600 dark:text-zinc-300'
-                }`}
-              >
-                {k === 'vehicle' ? 'Vehicle report' : 'Driver statement'}
-              </button>
-            ))}
-          </div>
-          <label className="text-xs font-semibold text-zinc-500 space-y-1">
-            <span>{kind === 'vehicle' ? 'Vehicle' : 'Driver'}</span>
-            <select
-              value={selectedId}
-              onChange={(e) => choose(kind, e.target.value)}
-              className="h-9 w-64 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent px-2 text-sm font-normal text-zinc-900 dark:text-zinc-100"
-            >
-              <option value="">Choose…</option>
-              {(kind === 'vehicle' ? vehicles : drivers).map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.label}
-                </option>
+        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-surface dark:bg-zinc-900 p-4 space-y-4">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="flex rounded-lg border border-zinc-300 dark:border-zinc-700 overflow-hidden h-9">
+              {(['vehicle', 'driver'] as Kind[]).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => switchKind(k)}
+                  className={`px-3 text-sm font-medium cursor-pointer ${
+                    kind === k ? 'bg-navy text-white' : 'text-zinc-600 dark:text-zinc-300'
+                  }`}
+                >
+                  {k === 'vehicle' ? 'Vehicle report' : 'Driver statement'}
+                </button>
               ))}
-            </select>
-          </label>
-          <label className="text-xs font-semibold text-zinc-500 space-y-1">
-            <span>Month</span>
-            <Input
-              type="month"
-              max={currentMonth()}
-              value={month}
-              onChange={(e) => changeMonth(e.target.value)}
-              className="h-9 w-44"
-            />
-          </label>
-          <div className="flex gap-2 ml-auto">
-            <Button variant="outline" disabled={!shown} onClick={exportCsv} className="h-9 gap-2">
-              <Download className="h-4 w-4" />
-              CSV
-            </Button>
-            <Button
-              disabled={!shown}
-              onClick={() => window.print()}
-              className="h-9 gap-2 bg-navy hover:bg-navy-deep text-white"
-            >
-              <Printer className="h-4 w-4" />
-              Print / PDF
-            </Button>
+            </div>
+            <label className="text-xs font-semibold text-zinc-500 flex flex-col gap-1">
+              <span>{kind === 'vehicle' ? 'Vehicle' : 'Driver'}</span>
+              <select
+                value={selectedId}
+                onChange={(e) => choose(kind, e.target.value)}
+                className="h-9 w-64 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent px-2 text-sm font-normal text-zinc-900 dark:text-zinc-100"
+              >
+                <option value="">Choose…</option>
+                {(kind === 'vehicle' ? vehicles : drivers).map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-xs font-semibold text-zinc-500 flex flex-col gap-1">
+              <span>Month</span>
+              <Input
+                type="month"
+                max={currentMonth()}
+                value={month}
+                onChange={(e) => changeMonth(e.target.value)}
+                className="h-9 w-44"
+              />
+            </label>
+            <div className="flex gap-2 ml-auto">
+              <Button variant="outline" disabled={!shown} onClick={exportCsv} className="h-9 gap-2">
+                <Download className="h-4 w-4" />
+                CSV
+              </Button>
+              <Button
+                disabled={!shown}
+                onClick={() => window.print()}
+                className="h-9 gap-2 bg-navy hover:bg-navy-deep text-white"
+              >
+                <Printer className="h-4 w-4" />
+                Print / PDF
+              </Button>
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+                Include in view &amp; print
+              </span>
+              <button
+                type="button"
+                onClick={resetAllSections}
+                className="text-xs font-semibold text-navy dark:text-gold hover:underline cursor-pointer"
+              >
+                Select all
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {kind === 'vehicle'
+                ? VEHICLE_SECTION_LABELS.map((item) => {
+                    const checked = vehicleSections[item.key];
+                    return (
+                      <label
+                        key={item.key}
+                        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer select-none ${
+                          checked
+                            ? 'border-navy/40 bg-navy/5 text-navy dark:border-gold/40 dark:bg-gold/10 dark:text-gold'
+                            : 'border-zinc-200 dark:border-zinc-700 text-zinc-500'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleVehicleSection(item.key)}
+                          className="h-3.5 w-3.5 accent-navy rounded"
+                        />
+                        {item.label}
+                      </label>
+                    );
+                  })
+                : DRIVER_SECTION_LABELS.map((item) => {
+                    const checked = driverSections[item.key];
+                    return (
+                      <label
+                        key={item.key}
+                        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer select-none ${
+                          checked
+                            ? 'border-navy/40 bg-navy/5 text-navy dark:border-gold/40 dark:bg-gold/10 dark:text-gold'
+                            : 'border-zinc-200 dark:border-zinc-700 text-zinc-500'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleDriverSection(item.key)}
+                          className="h-3.5 w-3.5 accent-navy rounded"
+                        />
+                        {item.label}
+                      </label>
+                    );
+                  })}
+            </div>
           </div>
         </div>
 
@@ -278,13 +389,34 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
         <div className="text-center text-zinc-400 py-16 text-sm print:hidden">Loading report…</div>
       ) : kind === 'vehicle' && report ? (
         <div className="bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 p-6 print:border-0 print:p-0 print:bg-white">
-          <VehicleMonthReportView r={report} onReceipt={setReceiptPath} />
+          <VehicleMonthReportView
+            r={report}
+            sections={vehicleSections}
+            onReceipt={setReceiptPath}
+            onInspectEntry={setInspectedEntry}
+          />
         </div>
       ) : kind === 'driver' && statement ? (
         <div className="bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 p-6 print:border-0 print:p-0 print:bg-white">
-          <DriverStatementView st={statement} driverName={driverName} who="office" />
+          <DriverStatementView
+            st={statement}
+            driverName={driverName}
+            who="office"
+            sections={driverSections}
+            onReceipt={setReceiptPath}
+            onInspectEntry={setInspectedEntry}
+          />
         </div>
       ) : null}
+
+      <EntryDetailModal
+        entry={inspectedEntry}
+        onClose={() => setInspectedEntry(null)}
+        onOpenReceipt={(path) => {
+          setInspectedEntry(null);
+          setReceiptPath(path);
+        }}
+      />
       <ReceiptModal path={receiptPath} onClose={() => setReceiptPath(null)} />
     </div>
   );

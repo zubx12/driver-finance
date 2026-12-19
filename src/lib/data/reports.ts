@@ -18,6 +18,12 @@ export interface VehicleMonthReport {
     fixed_salary_amount: Num | null; bonus_rate: Num | null; from: string; to: string | null;
   }[];
   revenue_by_day: { date: string; rides: Num; cash: Num; vouchers: Num; other: Num; total: Num }[];
+  rides?: {
+    ride_id: string; date: string; created_at: string | null; driver: string | null;
+    payment_method: string; payment_status: string; payer: string | null; reference: string | null;
+    route: string | null; notes: string | null; amount: Num;
+    collected_by: string | null; collected_by_role: string | null; collected_at: string | null;
+  }[];
   revenue_totals: {
     rides: Num; cash: Num; vouchers: Num; other: Num; total: Num;
     vouchers_outstanding: Num; vouchers_collected: Num;
@@ -27,8 +33,9 @@ export interface VehicleMonthReport {
     amount: Num; status: string; collected_by: string | null; collected_by_role: string | null; collected_at: string | null;
   }[];
   expenses: {
-    id: string; date: string; kind: 'vehicle' | 'charged'; category: string; description: string | null;
-    amount: Num; paid_by: 'driver' | 'company' | 'office'; payment_method: string; driver: string | null; receipt: string | null;
+    id: string; date: string; created_at?: string | null; kind: 'vehicle' | 'charged'; category: string; description: string | null;
+    amount: Num; paid_by: 'driver' | 'company' | 'office'; payment_method: string;
+    allocation?: string | null; review_status?: string | null; driver: string | null; receipt: string | null;
   }[];
   adjustments: { amount: Num; reason: string; source_type: string | null; created_at: string }[];
   payout: null | {
@@ -50,12 +57,14 @@ export interface DriverStatement {
   /** Employment periods touching the month (joined, last working day, left). */
   employment?: { joined_on: string; last_working_day: string | null; left_on: string | null; leave_reason: string | null }[];
   assignments: { vehicle: string; from: string; to: string | null }[];
-  cash_rides: { date: string; vehicle: string | null; amount: Num }[];
+  cash_rides: { id?: string; date: string; created_at?: string | null; vehicle: string | null; route?: string | null; notes?: string | null; amount: Num }[];
   vouchers_collected: {
-    ride_date: string; collected_on: string; vehicle: string | null; payer: string | null; reference: string | null; amount: Num;
+    id?: string; ride_date: string; collected_on: string; vehicle: string | null; payer: string | null;
+    reference: string | null; route?: string | null; notes?: string | null; amount: Num;
   }[];
   expenses_paid: {
-    date: string; vehicle: string | null; category: string; description: string | null; amount: Num;
+    id?: string; date: string; created_at?: string | null; vehicle: string | null; category: string; description: string | null;
+    allocation?: string | null; payment_method?: string | null; receipt?: string | null; amount: Num;
     from: 'cash in hand' | 'own money';
   }[];
   handovers: {
@@ -91,6 +100,11 @@ export function vehicleReportCsv(r: VehicleMonthReport): CsvCell[][] {
     ...r.revenue_by_day.map(d => [d.date, d.rides, d.cash, d.vouchers, d.other, d.total]),
     ['Total', r.revenue_totals.rides, r.revenue_totals.cash, r.revenue_totals.vouchers, r.revenue_totals.other, r.revenue_totals.total],
     [],
+    ...(r.rides && r.rides.length > 0 ? [
+      ['All rides'], ['Date', 'Driver', 'Payment', 'Status', 'Payer', 'Reference', 'Route', 'Notes', 'Amount'],
+      ...r.rides.map(x => [x.date, x.driver, x.payment_method, x.payment_status, x.payer, x.reference, x.route, x.notes, x.amount]),
+      [],
+    ] : []),
     ['Vouchers'], ['Date', 'Driver', 'Payer', 'Reference', 'Amount', 'Status', 'Collected by', 'Collected at'],
     ...r.vouchers.map(v => [
       v.date, v.driver, v.payer, v.reference, v.amount, v.status,
@@ -142,11 +156,11 @@ export function driverStatementCsv(st: DriverStatement, driverName: string): Csv
       ['Carried to next month', s.carried_forward ?? 0],
     ] : []),
     [],
-    ['Cash rides'], ['Date', 'Vehicle', 'Amount'],
-    ...st.cash_rides.map(r => [r.date, r.vehicle, r.amount]),
+    ['Cash rides'], ['Date', 'Vehicle', 'Route', 'Notes', 'Amount'],
+    ...st.cash_rides.map(r => [r.date, r.vehicle, r.route ?? '', r.notes ?? '', r.amount]),
     [],
-    ['Vouchers collected'], ['Ride date', 'Collected on', 'Vehicle', 'Payer', 'Reference', 'Amount'],
-    ...st.vouchers_collected.map(v => [v.ride_date, v.collected_on, v.vehicle, v.payer, v.reference, v.amount]),
+    ['Vouchers collected'], ['Ride date', 'Collected on', 'Vehicle', 'Payer', 'Reference', 'Route', 'Amount'],
+    ...st.vouchers_collected.map(v => [v.ride_date, v.collected_on, v.vehicle, v.payer, v.reference, v.route ?? '', v.amount]),
     [],
     ['Expenses paid by the driver'], ['Date', 'Vehicle', 'Category', 'Description', 'Paid from', 'Amount'],
     ...st.expenses_paid.map(e => [e.date, e.vehicle, e.category, e.description, e.from, e.amount]),

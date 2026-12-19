@@ -546,6 +546,7 @@ export async function fetchDailyEntriesPage(opts: {
       sortKey: `${r.ride_date}|${r.created_at}`,
       item: {
         id: 'RDE-' + r.id.slice(0, 6).toUpperCase(),
+        rawId: r.id,
         type: 'Ride' as const,
         driverName: r.drivers?.name ?? 'Unknown',
         vehiclePlate: r.vehicles?.plate_number ?? '—',
@@ -558,6 +559,7 @@ export async function fetchDailyEntriesPage(opts: {
       sortKey: `${e.expense_date}|${e.created_at}`,
       item: {
         id: 'EXP-' + e.id.slice(0, 6).toUpperCase(),
+        rawId: e.id,
         type: 'Expense' as const,
         driverName: e.drivers?.name ?? 'Unknown',
         vehiclePlate: e.vehicles?.plate_number ?? '—',

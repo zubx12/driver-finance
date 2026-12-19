@@ -160,6 +160,7 @@ export type DailyTrxType = 'All' | 'Ride' | 'Expense';
 
 export interface DailyTransactionItem {
   id: string;
+  rawId: string;
   type: 'Ride' | 'Expense';
   driverName: string;
   vehiclePlate: string;
