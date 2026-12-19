@@ -7,6 +7,7 @@ import {
   Briefcase,
   Car,
   Check,
+  KeyRound,
   Pencil,
   Settings,
   Trash2,
@@ -19,6 +20,7 @@ import { Input } from '@/components/ui/input';
 import { AssignmentHistory } from '@/components/admin/AssignmentHistory';
 import { DeleteEntityModal } from '@/components/admin/DeleteEntityModal';
 import { DriverEmployment } from '@/components/admin/DriverEmployment';
+import { ResetDriverPasswordModal } from '@/components/admin/ResetDriverPasswordModal';
 import type { DriverLiveBalance } from '@/lib/data/dailyLedger';
 import { formatSar } from '@/lib/format';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -101,6 +103,7 @@ export function DriverProfileCard({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [resetPwOpen, setResetPwOpen] = useState(false);
   const router = useRouter();
   const toast = useToast();
 
@@ -172,16 +175,30 @@ export function DriverProfileCard({
               Driver Details
             </CardTitle>
             {!editing && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={startEdit}
-                className="h-8 gap-1.5 rounded-lg text-xs font-semibold border-line shrink-0"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                Edit
-              </Button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {driver.status !== 'Left' && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setResetPwOpen(true)}
+                    className="h-8 gap-1.5 rounded-lg text-xs font-semibold border-line"
+                  >
+                    <KeyRound className="h-3.5 w-3.5" />
+                    Reset Password
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={startEdit}
+                  className="h-8 gap-1.5 rounded-lg text-xs font-semibold border-line"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  Edit
+                </Button>
+              </div>
             )}
           </CardHeader>
           <CardContent className="p-5 space-y-4">
@@ -528,6 +545,14 @@ export function DriverProfileCard({
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         onDeleted={() => router.push('/admin/drivers')}
+      />
+
+      <ResetDriverPasswordModal
+        driverId={driver.id}
+        driverName={driver.name}
+        username={driver.username}
+        open={resetPwOpen}
+        onOpenChange={setResetPwOpen}
       />
     </div>
   );

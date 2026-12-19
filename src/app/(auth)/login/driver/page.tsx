@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Car, Shield, User, Key, ArrowRight, AlertCircle } from 'lucide-react';
+import { Car, Shield, User, Key, ArrowRight, AlertCircle, Eye, EyeOff, HelpCircle } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { homePath } from '@/lib/auth/roles';
 import { LoginShell } from '@/components/auth/LoginShell';
@@ -14,6 +14,8 @@ export default function DriverLoginPage() {
   const router = useRouter();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showForgotHelp, setShowForgotHelp] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -88,22 +90,50 @@ export default function DriverLoginPage() {
         </div>
 
         <div className="space-y-2">
-          <label htmlFor="driver-password" className="block text-sm font-medium text-ink">
-            Password
-          </label>
+          <div className="flex items-center justify-between">
+            <label htmlFor="driver-password" className="block text-sm font-medium text-ink">
+              Password
+            </label>
+            <button
+              type="button"
+              onClick={() => setShowForgotHelp((v) => !v)}
+              className="text-xs font-semibold text-navy dark:text-gold hover:underline cursor-pointer"
+            >
+              Forgot password?
+            </button>
+          </div>
           <div className="relative">
             <Key className="absolute left-3.5 top-1/2 -translate-y-1/2 h-5 w-5 text-ink-soft" strokeWidth={1.75} />
             <input
               id="driver-password"
-              type="password"
+              type={showPassword ? 'text' : 'password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
               required
               autoComplete="current-password"
-              className="w-full h-12 pl-11 pr-4 bg-surface border border-line rounded-lg text-ink focus:outline-none focus:ring-2 focus:ring-navy/25 focus:border-navy"
+              className="w-full h-12 pl-11 pr-11 bg-surface border border-line rounded-lg text-ink focus:outline-none focus:ring-2 focus:ring-navy/25 focus:border-navy"
             />
+            <button
+              type="button"
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              onClick={() => setShowPassword((v) => !v)}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-soft hover:text-ink cursor-pointer"
+            >
+              {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+            </button>
           </div>
+
+          {showForgotHelp && (
+            <div className="flex items-start gap-2.5 rounded-lg border border-navy/20 bg-navy/5 p-3 text-xs text-ink">
+              <HelpCircle className="h-4 w-4 text-navy dark:text-gold shrink-0 mt-0.5" />
+              <p className="leading-relaxed">
+                Contact your <strong>office admin</strong> and give them your{' '}
+                <strong>name</strong> or <strong>Iqama ID</strong>. They can set a new password
+                for you right away.
+              </p>
+            </div>
+          )}
         </div>
 
         {error && (

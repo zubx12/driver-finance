@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServerSupabase } from '@/lib/supabase/server';
 import { isAdminRequest } from '@/lib/admin/fleetQueries';
+import { validateDriverPassword } from '@/lib/auth/password';
 import { rpcErrorResponse } from '@/lib/supabase/rpc-error';
 
 const DOMAIN = 'driverfinance.internal';
@@ -35,17 +36,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  if (typeof password !== 'string' || password.length < 8) {
-    return NextResponse.json(
-      { message: 'Password must be at least 8 characters.' },
-      { status: 400 }
-    );
-  }
-  if (!/\d/.test(password)) {
-    return NextResponse.json(
-      { message: 'Password must contain at least one number.' },
-      { status: 400 }
-    );
+  const passwordError = validateDriverPassword(password);
+  if (passwordError) {
+    return NextResponse.json({ message: passwordError }, { status: 400 });
   }
 
   const trimmedIqama = typeof iqamaNumber === 'string' ? iqamaNumber.trim() : '';
