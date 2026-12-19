@@ -36,7 +36,9 @@ export interface LocalRide extends SyncFields {
   /** Vehicle at the time of the ride. */
   vehicleId?: string;
   payerId?: string;
+  payerName?: string;
   voucherReference?: string;
+  route?: string;
   notes?: string;
   evidenceImageBase64?: string;
   createdAt: number;

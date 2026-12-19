@@ -30,13 +30,12 @@ export default function VouchersPage() {
   const outstandingVoucherRevenue = totalVoucherRevenue - collectedVoucherRevenue;
 
   const ridesByPayer = voucherRides.reduce((acc, ride) => {
-    const key = ride.payerId || 'unknown';
-    if (!acc[key]) acc[key] = [];
-    acc[key].push(ride);
+    const name = ride.payerName || (ride.payerId ? payers.find((p) => p.id === ride.payerId)?.name : undefined) || 'Company';
+    const key = ride.payerId || `name:${name.toLowerCase()}`;
+    if (!acc[key]) acc[key] = { name, rides: [] };
+    acc[key].rides.push(ride);
     return acc;
-  }, {} as Record<string, typeof voucherRides>);
-
-  const getPayerName = (id: string) => payers.find((p) => p.id === id)?.name || 'Company';
+  }, {} as Record<string, { name: string; rides: typeof voucherRides }>);
 
   const markPaid = async (rideId: string) => {
     setCollectingId(rideId);
@@ -94,26 +93,26 @@ export default function VouchersPage() {
             </div>
           ) : (
             <div className="space-y-2.5">
-              {Object.entries(ridesByPayer).map(([payerId, rides]) => {
-                const unpaid = rides.filter((r) => r.paymentStatus !== 'Collected');
+              {Object.entries(ridesByPayer).map(([payerKey, group]) => {
+                const unpaid = group.rides.filter((r) => r.paymentStatus !== 'Collected');
                 const unpaidTotal = unpaid.reduce((sum, r) => sum + r.amount, 0);
                 if (unpaidTotal === 0) return null;
 
-                const isExpanded = expandedPayerId === payerId;
+                const isExpanded = expandedPayerId === payerKey;
 
                 return (
-                  <Card key={payerId} className="border-line bg-surface overflow-hidden">
+                  <Card key={payerKey} className="border-line bg-surface overflow-hidden">
                     <button
                       type="button"
                       className="w-full p-4 flex items-center justify-between text-left hover:bg-canvas cursor-pointer"
-                      onClick={() => setExpandedPayerId((prev) => (prev === payerId ? null : payerId))}
+                      onClick={() => setExpandedPayerId((prev) => (prev === payerKey ? null : payerKey))}
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <div className="h-10 w-10 rounded-full bg-navy/10 flex items-center justify-center text-navy dark:text-gold shrink-0">
                           <Building className="h-5 w-5" />
                         </div>
                         <div className="min-w-0">
-                          <p className="font-bold text-ink truncate">{getPayerName(payerId)}</p>
+                          <p className="font-bold text-ink truncate">{group.name}</p>
                           <p className="text-xs text-ink-soft">{unpaid.length} unpaid</p>
                         </div>
                       </div>
@@ -140,6 +139,7 @@ export default function VouchersPage() {
                               <p className="font-bold tabular-nums text-ink">{formatSar(ride.amount)}</p>
                               <p className="text-xs text-ink-soft truncate">
                                 {ride.date}
+                                {ride.route ? ` · ${ride.route}` : ''}
                                 {ride.voucherReference ? ` · #${ride.voucherReference}` : ''}
                               </p>
                             </div>

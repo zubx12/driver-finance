@@ -413,9 +413,10 @@ function DriverHistoryContent() {
                                 </div>
                               )}
                               <p className="text-xs text-ink-soft truncate">
+                                {ride.route ? `${ride.route} · ` : ''}
                                 {ride.revenueType === 'CASH'
                                   ? 'Cash'
-                                  : getPayerName(ride.payerId) || 'Voucher'}
+                                  : ride.payerName || getPayerName(ride.payerId) || 'Voucher'}
                                 {ride.time ? ` · ${ride.time}` : ''}
                               </p>
                             </div>

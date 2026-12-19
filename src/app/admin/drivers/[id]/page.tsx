@@ -621,6 +621,7 @@ export default function DriverDetailPage() {
                                 month: 'short',
                                 day: 'numeric',
                               })}
+                              {r.route ? ` · ${r.route}` : ''}
                               {r.reference ? ` · Ref: ${r.reference}` : ''}
                             </span>
                             <span className="font-semibold text-amber-600 tabular-nums">

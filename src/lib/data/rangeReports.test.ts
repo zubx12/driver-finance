@@ -212,4 +212,27 @@ describe('rangeReports helpers', () => {
     expect(csv[8][2]).toBe('Arif');
     expect(csv[csv.length - 1][6]).toBe(850);
   });
+
+  it('surfaces ride route in description and payer name + reference in subtitle', () => {
+    const ridesWithRoute: RangeRide[] = [
+      {
+        id: 'r-route',
+        ride_date: '2026-12-16',
+        amount: 500,
+        payment_method: 'Voucher',
+        payment_status: 'Outstanding',
+        payer_name: 'Al-Noor Travel',
+        reference: '345',
+        route: 'Jeddah → Makkah',
+        notes: '2 bags',
+      },
+    ];
+    const ledger = buildDailyLedger(ridesWithRoute, [], 'driver');
+    expect(ledger.payerColumns).toEqual(['Al-Noor Travel']);
+    expect(ledger.rows[0].description).toBe('Jeddah → Makkah');
+    expect(ledger.rows[0].subtitle).toBe('Al-Noor Travel · Ref: 345 · 2 bags');
+
+    const vouchers = buildVoucherLedger(ridesWithRoute);
+    expect(vouchers.rows[0].reference).toBe('Jeddah → Makkah · 345');
+  });
 });

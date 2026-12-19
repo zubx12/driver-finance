@@ -113,9 +113,11 @@ async function pushRide(ride: LocalRide, ctx: SyncContext) {
     payment_method: isVoucher ? 'Voucher' : 'Cash',
     payment_status: !isVoucher ? 'Received' : collected ? 'Collected' : 'Outstanding',
     ride_date: ride.date,
-    reference: ride.voucherReference ?? null,
+    reference: ride.voucherReference?.trim() || null,
+    route: ride.route?.trim() || null,
+    notes: ride.notes?.trim() || null,
     payer_id: payer?.source === 'server' ? payer.id : null,
-    payer_name: payer?.name ?? null,
+    payer_name: ride.payerName?.trim() || payer?.name || null,
     ...(collected ? { collected_by_role: 'driver', collected_at: new Date().toISOString() } : {}),
   };
 

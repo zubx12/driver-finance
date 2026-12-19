@@ -28,7 +28,7 @@ export async function hydrateFromServer(driverId: string): Promise<{ rides: numb
     refreshPayers(),
     supabase
       .from('rides')
-      .select('id, ride_date, amount, payment_method, payment_status, vehicle_id, payer_id, reference, created_at')
+      .select('id, ride_date, amount, payment_method, payment_status, vehicle_id, payer_id, payer_name, reference, route, notes, created_at')
       .eq('driver_id', driverId)
       .gte('ride_date', monthStart)
       .lte('ride_date', today),
@@ -50,7 +50,10 @@ export async function hydrateFromServer(driverId: string): Promise<{ rides: numb
     paymentStatus: r.payment_status ?? 'Received',
     vehicleId: r.vehicle_id ?? undefined,
     payerId: r.payer_id ?? undefined,
+    payerName: r.payer_name ?? undefined,
     voucherReference: r.reference ?? undefined,
+    route: r.route ?? undefined,
+    notes: r.notes ?? undefined,
     driverId,
     syncStatus: 'synced',
     createdAt: r.created_at ? new Date(r.created_at).getTime() : Date.now(),

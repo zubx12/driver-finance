@@ -12,6 +12,8 @@ export interface RangeRide {
   driver_name?: string | null;
   driver_code?: string | null;
   reference?: string | null;
+  route?: string | null;
+  notes?: string | null;
 }
 
 export interface RangeExpense {
@@ -206,6 +208,7 @@ export function buildDailyLedger(
     }
 
     const description =
+      r.route?.trim() ||
       r.reference?.trim() ||
       (isCash
         ? 'Cash Ride'
@@ -213,10 +216,14 @@ export function buildDailyLedger(
           ? `${r.payer_name?.trim() || 'Voucher'} Ride`
           : `${r.payment_method} Ride`);
 
-    const subtitle =
+    const driverLabel =
       context === 'vehicle'
         ? [r.driver_name, r.driver_code ? `(${r.driver_code})` : null].filter(Boolean).join(' ') || null
         : null;
+    const voucherPayerLabel = isVoucher && r.payer_name?.trim() ? r.payer_name.trim() : null;
+    const refLabel = r.route?.trim() && r.reference?.trim() ? `Ref: ${r.reference.trim()}` : null;
+    const noteLabel = r.notes?.trim() || null;
+    const subtitle = [driverLabel, voucherPayerLabel, refLabel, noteLabel].filter(Boolean).join(' · ') || null;
 
     const remarks = isCash
       ? 'Cash'
@@ -495,7 +502,7 @@ export function buildVoucherLedger(rides: RangeRide[]): VoucherLedgerModel {
       id: r.id,
       date: r.ride_date,
       payer,
-      reference: r.reference?.trim() || `${payer} Voucher`,
+      reference: [r.route?.trim(), r.reference?.trim()].filter(Boolean).join(' · ') || `${payer} Voucher`,
       driverName: r.driver_name ?? null,
       vehiclePlate: r.vehicle_plate ?? null,
       amount,

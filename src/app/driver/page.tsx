@@ -87,7 +87,11 @@ export default function DriverDashboard() {
     ...todayRides.map((r) => ({
       id: r.id,
       kind: 'ride' as const,
-      title: r.revenueType === 'CASH' ? 'Cash Ride' : 'Voucher Ride',
+      title: r.route
+        ? `${r.revenueType === 'CASH' ? 'Cash' : 'Voucher'} · ${r.route}`
+        : r.revenueType === 'CASH'
+          ? 'Cash Ride'
+          : r.payerName || 'Voucher Ride',
       amount: r.amount,
       createdAt: r.createdAt,
       status: r.syncStatus,

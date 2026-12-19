@@ -107,15 +107,15 @@ describe('rides', () => {
       { id: 'payer-server', name: 'Hotel Group', type: 'Organization', createdAt: 0, source: 'server' },
       { id: 'payer-local', name: 'New Agency', type: 'Organization', createdAt: 0 },
     ]);
-    const a = ride({ revenueType: 'VOUCHER', paymentStatus: 'Outstanding', payerId: 'payer-server' });
-    const b = ride({ revenueType: 'VOUCHER', paymentStatus: 'Outstanding', payerId: 'payer-local' });
+    const a = ride({ revenueType: 'VOUCHER', paymentStatus: 'Outstanding', payerId: 'payer-server', route: 'Jeddah → Makkah', notes: 'VIP' });
+    const b = ride({ revenueType: 'VOUCHER', paymentStatus: 'Outstanding', payerId: 'payer-local', payerName: 'New Agency' });
     await db.rides.bulkAdd([a, b]);
 
     await syncAll(ctx);
 
     const sent = Object.fromEntries(server.upserts.map(u => [u.payload.id, u.payload]));
-    expect(sent[a.id]).toMatchObject({ payer_id: 'payer-server', payer_name: 'Hotel Group', payment_status: 'Outstanding' });
-    expect(sent[b.id]).toMatchObject({ payer_id: null, payer_name: 'New Agency' });
+    expect(sent[a.id]).toMatchObject({ payer_id: 'payer-server', payer_name: 'Hotel Group', payment_status: 'Outstanding', route: 'Jeddah → Makkah', notes: 'VIP' });
+    expect(sent[b.id]).toMatchObject({ payer_id: null, payer_name: 'New Agency', route: null, notes: null });
   });
 
   it('keeps a ride pending and backs off after a temporary error', async () => {

@@ -4,13 +4,21 @@ import { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowLeft, CheckCircle2, Camera, Image as ImageIcon, Wallet, FileText } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Camera, Image as ImageIcon, Wallet, FileText, MapPin } from 'lucide-react';
 import { db } from '@/lib/db/dexie';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useDriver } from '@/contexts/DriverContext';
 import { useToast } from '@/components/ui/ToastProvider';
+
+const QUICK_ROUTES = [
+  'Jeddah → Makkah',
+  'Makkah → Jeddah',
+  'Airport → Makkah',
+  'Makkah → Madinah',
+  'City Trip',
+] as const;
 
 export default function AddRidePage() {
   const router = useRouter();
@@ -19,6 +27,7 @@ export default function AddRidePage() {
 
   const [revenueType, setRevenueType] = useState<'CASH' | 'VOUCHER'>('CASH');
   const [revenue, setRevenue] = useState('');
+  const [route, setRoute] = useState('');
   const [imagePreview, setImagePreview] = useState<string | null>(null);
 
   // Voucher fields
@@ -43,27 +52,39 @@ export default function AddRidePage() {
     reader.readAsDataURL(file);
   };
 
-  const handleAddPayer = async () => {
-    const trimmed = newPayerName.trim();
-    if (!trimmed) return;
-    const newPayer = {
+  const resolveOrCreateLocalPayer = async (rawName: string) => {
+    const clean = rawName.trim().replace(/\s+/g, ' ');
+    if (!clean) return null;
+    const existing = payers.find((p) => p.name.trim().toLowerCase() === clean.toLowerCase());
+    if (existing) return existing;
+    const created = {
       id: crypto.randomUUID(),
-      name: trimmed,
+      name: clean,
       type: 'Organization' as const,
       createdAt: Date.now(),
+      source: 'local' as const,
     };
-    await db.payers.add(newPayer);
-    setPayerId(newPayer.id);
+    await db.payers.add(created);
+    return created;
+  };
+
+  const handleAddPayer = async () => {
+    const payer = await resolveOrCreateLocalPayer(newPayerName);
+    if (!payer) return;
+    setPayerId(payer.id);
     setNewPayerName('');
     setAddingPayer(false);
   };
 
   const amountNum = Number(revenue);
+  const hasVoucherPayer =
+    revenueType !== 'VOUCHER' || Boolean(payerId) || (addingPayer && newPayerName.trim().length > 0);
+
   const isFormValid =
     revenue.trim() !== '' &&
     !Number.isNaN(amountNum) &&
     amountNum > 0 &&
-    (revenueType !== 'VOUCHER' || Boolean(payerId));
+    hasVoucherPayer;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -71,6 +92,20 @@ export default function AddRidePage() {
 
     setIsSubmitting(true);
     try {
+      let resolvedPayerId: string | undefined;
+      let resolvedPayerName: string | undefined;
+
+      if (revenueType === 'VOUCHER') {
+        if (addingPayer && newPayerName.trim()) {
+          const created = await resolveOrCreateLocalPayer(newPayerName);
+          resolvedPayerId = created?.id;
+          resolvedPayerName = created?.name;
+        } else if (payerId) {
+          resolvedPayerId = payerId;
+          resolvedPayerName = payers.find((p) => p.id === payerId)?.name;
+        }
+      }
+
       const now = Date.now();
       const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Riyadh' });
       const time = new Date().toLocaleTimeString('en-US', {
@@ -86,8 +121,10 @@ export default function AddRidePage() {
         amount: amountNum,
         revenueType,
         paymentStatus: revenueType === 'CASH' ? ('Received' as const) : ('Outstanding' as const),
-        payerId: revenueType === 'VOUCHER' ? payerId : undefined,
+        payerId: resolvedPayerId,
+        payerName: resolvedPayerName,
         voucherReference: revenueType === 'VOUCHER' ? voucherReference.trim() || undefined : undefined,
+        route: route.trim() || undefined,
         notes: notes.trim() || undefined,
         evidenceImageBase64: imagePreview || undefined,
         driverId,
@@ -170,7 +207,42 @@ export default function AddRidePage() {
             </div>
           </section>
 
-          {/* 3. Voucher Details (only when Voucher selected) */}
+          {/* 3. Route (1-tap chips or custom input) */}
+          <section className="bg-surface dark:bg-zinc-900 rounded-2xl p-4 border border-line space-y-2.5">
+            <Label htmlFor="ride-route" className="text-sm font-semibold text-ink flex items-center gap-1.5">
+              <MapPin className="h-4 w-4 text-navy dark:text-gold" />
+              Route (Optional)
+            </Label>
+            <div className="flex flex-wrap gap-1.5">
+              {QUICK_ROUTES.map((preset) => {
+                const active = route === preset;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setRoute(active ? '' : preset)}
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer ${
+                      active
+                        ? 'border-navy bg-navy text-white'
+                        : 'border-line bg-canvas text-ink-soft hover:border-navy/40'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                );
+              })}
+            </div>
+            <Input
+              id="ride-route"
+              type="text"
+              placeholder="From → To"
+              value={route}
+              onChange={(e) => setRoute(e.target.value)}
+              className="h-12 rounded-xl"
+            />
+          </section>
+
+          {/* 4. Voucher Details (only when Voucher selected) */}
           {revenueType === 'VOUCHER' && (
             <section className="bg-surface dark:bg-zinc-900 rounded-2xl p-4 border border-line space-y-4">
               <div className="space-y-2">
@@ -179,16 +251,18 @@ export default function AddRidePage() {
                 </Label>
                 <select
                   id="payerId"
-                  value={payerId}
+                  value={addingPayer ? 'ADD_NEW' : payerId}
                   onChange={(e) => {
                     if (e.target.value === 'ADD_NEW') {
                       setAddingPayer(true);
+                      setPayerId('');
                     } else {
                       setAddingPayer(false);
+                      setNewPayerName('');
                       setPayerId(e.target.value);
                     }
                   }}
-                  required
+                  required={!addingPayer}
                   className="flex h-12 w-full rounded-xl border border-line bg-surface px-3 text-base text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy/25 dark:bg-zinc-950"
                 >
                   <option value="" disabled>
@@ -234,7 +308,7 @@ export default function AddRidePage() {
             </section>
           )}
 
-          {/* 4. Optional Note & Photo */}
+          {/* 5. Optional Note & Photo */}
           <section className="bg-surface dark:bg-zinc-900 rounded-2xl p-4 border border-line space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="notes" className="text-sm font-medium text-ink-soft">

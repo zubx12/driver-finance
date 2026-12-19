@@ -9,8 +9,10 @@ interface RideQueryRow {
   ride_date: string;
   amount: number;
   reference: string | null;
+  route: string | null;
   payment_status: string;
   payer_id: string | null;
+  payer_name: string | null;
   driver_id: string;
   vehicle_id: string;
   drivers: { name: string } | null;
@@ -49,7 +51,7 @@ export async function GET(request: NextRequest) {
   let query = admin
     .from('rides')
     .select(
-      'id, ride_date, amount, reference, payment_status, payer_id, driver_id, vehicle_id, drivers(name), vehicles(plate_number, make, model), payers(name)'
+      'id, ride_date, amount, reference, route, payment_status, payer_id, payer_name, driver_id, vehicle_id, drivers(name), vehicles(plate_number, make, model), payers(name)'
     )
     .eq('payment_method', 'Voucher')
     .order('ride_date', { ascending: true });
@@ -75,9 +77,10 @@ export async function GET(request: NextRequest) {
     ride_date: r.ride_date,
     amount: Number(r.amount),
     reference: r.reference,
+    route: r.route ?? null,
     payment_status: r.payment_status,
     payer_id: r.payer_id,
-    payer_name: r.payers?.name ?? 'Unknown Payer',
+    payer_name: r.payers?.name ?? (r.payer_name?.trim() || 'Unknown Payer'),
     driver_id: r.driver_id,
     driver_name: r.drivers?.name ?? 'Unknown',
     vehicle_id: r.vehicle_id,
@@ -91,7 +94,11 @@ export async function GET(request: NextRequest) {
     { payer_id: string; payer_name: string; total: number; count: number; rides: typeof items }
   > = {};
   for (const item of items) {
-    const key = item.payer_id || 'no-payer';
+    const key =
+      item.payer_id ||
+      (item.payer_name !== 'Unknown Payer'
+        ? `name:${item.payer_name.toLowerCase()}`
+        : 'no-payer');
     if (!byPayer[key]) {
       byPayer[key] = { payer_id: key, payer_name: item.payer_name, total: 0, count: 0, rides: [] };
     }
