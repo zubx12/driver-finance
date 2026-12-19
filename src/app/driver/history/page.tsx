@@ -16,6 +16,7 @@ import {
   AlertCircle,
   Plus,
   X,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { db, type LocalExpense, type LocalRide, type SyncStatus } from '@/lib/db/dexie';
 import { Card, CardContent } from '@/components/ui/card';
@@ -33,7 +34,6 @@ import { useToast } from '@/components/ui/ToastProvider';
 const serverId = (id: string) => id.replace(/^srv-/, '');
 
 type TypeFilter = 'all' | 'rides' | 'expenses';
-type DateFilter = 'All' | 'Today' | 'Week' | 'Month';
 
 type HistoryEntry =
   | { kind: 'ride'; date: string; createdAt: number; ride: LocalRide }
@@ -114,7 +114,8 @@ function DriverHistoryContent() {
     tabParam === 'expenses' ? 'expenses' : tabParam === 'rides' ? 'rides' : 'all';
 
   const [typeFilter, setTypeFilter] = useState<TypeFilter>(initialType);
-  const [dateFilter, setDateFilter] = useState<DateFilter>('All');
+  const [customerFilter, setCustomerFilter] = useState<string>('ALL');
+  const [showCustomerPicker, setShowCustomerPicker] = useState(false);
   const [collectingId, setCollectingId] = useState<string | null>(null);
   const [selectedExpenseId, setSelectedExpenseId] = useState<string | null>(null);
   const [correctionTarget, setCorrectionTarget] = useState<{
@@ -188,29 +189,51 @@ function DriverHistoryContent() {
     setCollectingId(null);
   };
 
+  const monthStart = `${todayStr.slice(0, 7)}-01`;
+  const runningMonthLabel = new Date(`${monthStart}T12:00:00Z`).toLocaleDateString('en-US', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+
+  const customerOptions = useMemo(() => {
+    const names = new Set<string>();
+    for (const r of allRides ?? []) {
+      if (r.date < monthStart) continue;
+      if (r.revenueType === 'VOUCHER') {
+        const name = (r.payerName || (r.payerId ? payerNameById.get(r.payerId) : undefined) || '').trim();
+        if (name) names.add(name);
+      }
+    }
+    for (const p of payers ?? []) {
+      const name = p.name.trim();
+      if (name) names.add(name);
+    }
+    return Array.from(names).sort((a, b) => a.localeCompare(b));
+  }, [allRides, payers, payerNameById, monthStart]);
+
   const groupedDays = useMemo(() => {
     if (!allRides || !allExpenses) return [];
-    const weekCutoff = addDays(todayStr, -7);
-    const monthStart = `${todayStr.slice(0, 7)}-01`;
 
-    const matchesDate = (d: string) => {
-      if (dateFilter === 'All') return true;
-      if (dateFilter === 'Today') return d === todayStr;
-      if (dateFilter === 'Week') return d >= weekCutoff;
-      return d >= monthStart;
+    const matchesCustomer = (ride: LocalRide) => {
+      if (customerFilter === 'ALL') return true;
+      if (customerFilter === 'CASH') return ride.revenueType === 'CASH';
+      if (ride.revenueType !== 'VOUCHER') return false;
+      const name = (ride.payerName || (ride.payerId ? payerNameById.get(ride.payerId) : undefined) || '').trim();
+      return name.toLowerCase() === customerFilter.toLowerCase();
     };
 
     const entries: HistoryEntry[] = [];
     if (typeFilter !== 'expenses') {
       for (const ride of allRides) {
-        if (matchesDate(ride.date)) {
+        if (ride.date >= monthStart && matchesCustomer(ride)) {
           entries.push({ kind: 'ride', date: ride.date, createdAt: ride.createdAt, ride });
         }
       }
     }
-    if (typeFilter !== 'rides') {
+    if (typeFilter !== 'rides' && customerFilter === 'ALL') {
       for (const expense of allExpenses) {
-        if (matchesDate(expense.date)) {
+        if (expense.date >= monthStart) {
           entries.push({
             kind: 'expense',
             date: expense.date,
@@ -239,7 +262,7 @@ function DriverHistoryContent() {
       date,
       ...group,
     }));
-  }, [allRides, allExpenses, typeFilter, dateFilter, todayStr]);
+  }, [allRides, allExpenses, typeFilter, customerFilter, monthStart, payerNameById]);
 
   const selectedExpense = allExpenses?.find((e) => e.id === selectedExpenseId);
 
@@ -350,7 +373,10 @@ function DriverHistoryContent() {
 
       <div className="p-4 space-y-4">
         <header className="pt-2 flex items-center justify-between gap-2">
-          <h1 className="text-2xl font-bold tracking-tight text-ink">History</h1>
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-ink">History</h1>
+            <p className="text-xs font-medium text-ink-soft">{runningMonthLabel}</p>
+          </div>
           <Link
             href={typeFilter === 'expenses' ? '/driver/add-expense' : '/driver/add-ride'}
             className="inline-flex items-center gap-1.5 rounded-xl bg-navy px-3.5 py-2 text-xs font-bold text-white hover:bg-navy-deep"
@@ -360,45 +386,152 @@ function DriverHistoryContent() {
           </Link>
         </header>
 
-        {/* Simple Type Filter */}
-        <div className="grid grid-cols-3 gap-1.5 bg-surface border border-line p-1 rounded-xl">
-          {(
-            [
-              ['all', 'All'],
-              ['rides', 'Rides'],
-              ['expenses', 'Expenses'],
-            ] as [TypeFilter, string][]
-          ).map(([key, label]) => (
+        {/* Type Filter + Easy Customer Button */}
+        <div className="flex items-center gap-2">
+          <div className="flex-1 grid grid-cols-3 gap-1 bg-surface border border-line p-1 rounded-xl">
+            {(
+              [
+                ['all', 'All'],
+                ['rides', 'Rides'],
+                ['expenses', 'Expenses'],
+              ] as [TypeFilter, string][]
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => {
+                  setTypeFilter(key);
+                  if (key === 'expenses') setCustomerFilter('ALL');
+                }}
+                className={`py-2 text-xs font-bold rounded-lg cursor-pointer ${
+                  typeFilter === key ? 'bg-navy text-white' : 'text-ink-soft hover:text-ink'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {typeFilter !== 'expenses' && (
             <button
-              key={key}
               type="button"
-              onClick={() => setTypeFilter(key)}
-              className={`py-2 text-xs font-bold rounded-lg cursor-pointer ${
-                typeFilter === key ? 'bg-navy text-white' : 'text-ink-soft hover:text-ink'
+              onClick={() => setShowCustomerPicker(true)}
+              className={`h-[42px] px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer ${
+                customerFilter !== 'ALL'
+                  ? 'border-navy bg-navy text-white'
+                  : 'border-line bg-surface text-ink hover:border-navy/40'
               }`}
             >
-              {label}
+              <SlidersHorizontal
+                className={`h-4 w-4 ${customerFilter !== 'ALL' ? 'text-gold' : 'text-navy dark:text-gold'}`}
+              />
+              <span className="max-w-[6.5rem] truncate">
+                {customerFilter === 'ALL'
+                  ? 'Customer'
+                  : customerFilter === 'CASH'
+                  ? 'Cash'
+                  : customerFilter}
+              </span>
             </button>
-          ))}
+          )}
         </div>
 
-        {/* Simple Date Filter */}
-        <div className="flex gap-2">
-          {(['All', 'Today', 'Week', 'Month'] as const).map((df) => (
+        {customerFilter !== 'ALL' && (
+          <div className="flex items-center justify-between rounded-xl bg-navy/5 border border-navy/20 px-3 py-2 text-xs">
+            <span className="font-semibold text-navy dark:text-gold">
+              Showing: {customerFilter === 'CASH' ? 'Cash Rides' : customerFilter}
+            </span>
             <button
-              key={df}
               type="button"
-              onClick={() => setDateFilter(df)}
-              className={`flex-1 py-1.5 text-xs font-semibold rounded-lg border cursor-pointer ${
-                dateFilter === df
-                  ? 'border-navy bg-navy/10 text-navy dark:border-gold dark:bg-gold/10 dark:text-gold'
-                  : 'border-line bg-surface text-ink-soft hover:text-ink'
-              }`}
+              onClick={() => setCustomerFilter('ALL')}
+              className="font-bold text-ink-soft hover:text-ink inline-flex items-center gap-1 cursor-pointer"
             >
-              {df}
+              <X className="h-3.5 w-3.5" />
+              Clear
             </button>
-          ))}
-        </div>
+          </div>
+        )}
+
+        {/* Simple Customer Picker Sheet */}
+        {showCustomerPicker && (
+          <div
+            className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setShowCustomerPicker(false)}
+          >
+            <div
+              className="w-full max-w-md bg-surface dark:bg-zinc-900 rounded-t-2xl sm:rounded-2xl border border-line p-4 pb-8 sm:pb-4 space-y-3 max-h-[75vh] overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between pb-2 border-b border-line">
+                <h2 className="text-base font-bold text-ink">Select Customer</h2>
+                <button
+                  type="button"
+                  onClick={() => setShowCustomerPicker(false)}
+                  className="p-1.5 rounded-lg text-ink-soft hover:text-ink cursor-pointer"
+                  aria-label="Close"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomerFilter('ALL');
+                    setShowCustomerPicker(false);
+                  }}
+                  className={`w-full flex items-center justify-between px-4 py-3 rounded-xl border text-sm font-bold cursor-pointer ${
+                    customerFilter === 'ALL'
+                      ? 'border-navy bg-navy text-white'
+                      : 'border-line bg-canvas text-ink hover:border-navy/40'
+                  }`}
+                >
+                  <span>All Customers &amp; Expenses</span>
+                  {customerFilter === 'ALL' && <CheckCircle2 className="h-4 w-4 text-gold" />}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomerFilter('CASH');
+                    setShowCustomerPicker(false);
+                  }}
+                  className={`w-full flex items-center justify-between px-4 py-3 rounded-xl border text-sm font-bold cursor-pointer ${
+                    customerFilter === 'CASH'
+                      ? 'border-navy bg-navy text-white'
+                      : 'border-line bg-canvas text-ink hover:border-navy/40'
+                  }`}
+                >
+                  <span>Cash Rides Only</span>
+                  {customerFilter === 'CASH' && <CheckCircle2 className="h-4 w-4 text-gold" />}
+                </button>
+
+                {customerOptions.map((name) => {
+                  const active = customerFilter.toLowerCase() === name.toLowerCase();
+                  return (
+                    <button
+                      key={name}
+                      type="button"
+                      onClick={() => {
+                        setCustomerFilter(name);
+                        setShowCustomerPicker(false);
+                      }}
+                      className={`w-full flex items-center justify-between px-4 py-3 rounded-xl border text-sm font-bold cursor-pointer ${
+                        active
+                          ? 'border-navy bg-navy text-white'
+                          : 'border-line bg-canvas text-ink hover:border-navy/40'
+                      }`}
+                    >
+                      <span className="truncate">{name}</span>
+                      {active && <CheckCircle2 className="h-4 w-4 text-gold shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
 
         {groupedDays.length === 0 ? (
           <EmptyState
