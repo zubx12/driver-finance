@@ -642,75 +642,98 @@ export default function DriverDetailPage() {
       {tab === 'cash' && (
         <div className="space-y-4">
           {liveBalance && (
-            <Card className="border-line bg-surface gap-0 py-0">
-              <CardContent className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">
-                      All-Time Running Balance · Till Today
-                    </span>
-                    <span className="text-[11px] text-ink-soft">
-                      {liveBalance.unclosed_from
-                        ? `(since ${new Date(`${liveBalance.unclosed_from}T12:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' })} open period)`
-                        : '(all activity)'}
-                    </span>
-                  </div>
-                  <p
-                    className={`text-lg sm:text-xl font-bold tabular-nums ${
-                      Number(liveBalance.running_balance) > 0
-                        ? 'text-amber-700 dark:text-amber-400'
+            <Card className="border-line bg-surface gap-0 py-0 overflow-hidden">
+              <CardContent className="p-4 sm:p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">
+                        Live Balance · Till Today
+                      </span>
+                      <span className="text-[11px] text-ink-soft">
+                        {liveBalance.unclosed_from
+                          ? `Since ${new Date(`${liveBalance.unclosed_from}T12:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' })}`
+                          : 'All activity'}
+                        {Number(liveBalance.opening_balance) !== 0
+                          ? ` · Carried ${formatSar(liveBalance.opening_balance)}`
+                          : ''}
+                      </span>
+                    </div>
+                    <p
+                      className={`text-2xl font-bold tabular-nums mt-0.5 ${
+                        Number(liveBalance.running_balance) > 0
+                          ? 'text-amber-700 dark:text-amber-400'
+                          : Number(liveBalance.running_balance) < 0
+                            ? 'text-navy dark:text-gold'
+                            : 'text-emerald-700 dark:text-emerald-400'
+                      }`}
+                    >
+                      {Number(liveBalance.running_balance) > 0
+                        ? `Driver owes company ${formatSar(liveBalance.running_balance)}`
                         : Number(liveBalance.running_balance) < 0
-                          ? 'text-navy dark:text-gold'
-                          : 'text-emerald-700 dark:text-emerald-400'
-                    }`}
-                  >
-                    {Number(liveBalance.running_balance) > 0
-                      ? `Driver owes company ${formatSar(liveBalance.running_balance)}`
-                      : Number(liveBalance.running_balance) < 0
-                        ? `Company owes driver ${formatSar(-Number(liveBalance.running_balance))}`
-                        : 'SAR 0 — All settled'}
-                  </p>
-                  <p className="text-xs text-ink-soft tabular-nums">
-                    Carried {formatAmount(liveBalance.opening_balance)} + Cash {formatAmount(liveBalance.cash_collected)} + Vouchers {formatAmount(liveBalance.vouchers_collected)} − Expenses {formatAmount(liveBalance.expenses_paid)} − Earned pay {formatAmount(liveBalance.total_driver_pay ?? liveBalance.driver_pay)} − Handovers {formatAmount(liveBalance.handovers_confirmed)}
-                  </p>
-                  {(Number(liveBalance.estimated_pay ?? 0) > 0 || Number(liveBalance.handovers_submitted) > 0) && (
-                    <p className="text-xs text-amber-700 dark:text-amber-400 font-medium">
-                      {[
-                        Number(liveBalance.estimated_pay ?? 0) > 0
-                          ? `Includes ${formatSar(liveBalance.estimated_pay ?? 0)} live earned pay (commission/salary up to today)`
-                          : null,
-                        Number(liveBalance.handovers_submitted) > 0
-                          ? `Handover ${formatSar(liveBalance.handovers_submitted)} waiting confirmation`
-                          : null,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
+                          ? `Company owes driver ${formatSar(-Number(liveBalance.running_balance))}`
+                          : 'SAR 0 — All settled'}
                     </p>
-                  )}
+                  </div>
+                  <DriverRecordHandoverModal
+                    driverId={id}
+                    driverName={driver.name}
+                    suggestedAmount={
+                      Number(liveBalance.running_balance) > 0
+                        ? Number(liveBalance.running_balance)
+                        : undefined
+                    }
+                    onRecorded={refreshFinance}
+                  />
                 </div>
-                <DriverRecordHandoverModal
-                  driverId={id}
-                  driverName={driver.name}
-                  suggestedAmount={
-                    Number(liveBalance.running_balance) > 0
-                      ? Number(liveBalance.running_balance)
-                      : undefined
-                  }
-                  onRecorded={refreshFinance}
-                />
+
+                {/* Exact formula breakdown tiles */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-3 border-t border-line text-xs">
+                  <div className="rounded-xl bg-canvas px-3 py-2">
+                    <p className="text-ink-soft">Cash + Vouchers</p>
+                    <p className="font-bold text-sm tabular-nums text-emerald-700 dark:text-emerald-400 mt-0.5">
+                      +{formatSar(Number(liveBalance.cash_collected) + Number(liveBalance.vouchers_collected))}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-canvas px-3 py-2">
+                    <p className="text-ink-soft">Driver Expenses</p>
+                    <p className="font-bold text-sm tabular-nums text-rose-700 dark:text-rose-400 mt-0.5">
+                      −{formatSar(liveBalance.expenses_paid)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-canvas px-3 py-2">
+                    <p className="text-ink-soft">
+                      Earned Pay{Number(liveBalance.estimated_pay ?? 0) > 0 ? ' (live)' : ''}
+                    </p>
+                    <p className="font-bold text-sm tabular-nums text-navy dark:text-gold mt-0.5">
+                      −{formatSar(liveBalance.total_driver_pay ?? liveBalance.driver_pay)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-canvas px-3 py-2">
+                    <p className="text-ink-soft">Handed Over</p>
+                    <p className="font-bold text-sm tabular-nums text-ink mt-0.5">
+                      −{formatSar(liveBalance.handovers_confirmed)}
+                    </p>
+                    {Number(liveBalance.handovers_submitted) > 0 && (
+                      <p className="text-[11px] font-medium text-warning mt-0.5">
+                        {formatSar(liveBalance.handovers_submitted)} waiting
+                      </p>
+                    )}
+                  </div>
+                </div>
               </CardContent>
             </Card>
           )}
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-2.5">
-            <span className="text-xs font-semibold uppercase tracking-wider text-ink-soft">
-              Statement Month
-            </span>
-            {monthSelectControl}
-          </div>
           <DriverCashVouchers
             driverId={id}
             month={selectedMonth.value}
             refreshKey={financeRefreshKey}
+            liveEstimatedPay={
+              selectedMonth.value === riyadhToday().slice(0, 7)
+                ? Number(liveBalance?.estimated_pay ?? 0)
+                : 0
+            }
+            monthSelector={monthSelectControl}
             onSettled={refreshFinance}
           />
           <DriverSettlementsPay key={`settlements-${id}-${financeRefreshKey}`} driverId={id} />

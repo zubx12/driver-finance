@@ -27,11 +27,15 @@ export function DriverCashVouchers({
   driverId,
   month,
   refreshKey = 0,
+  liveEstimatedPay = 0,
+  monthSelector,
   onSettled,
 }: {
   driverId: string;
   month: string;
   refreshKey?: number;
+  liveEstimatedPay?: number;
+  monthSelector?: React.ReactNode;
   onSettled?: () => void;
 }) {
   const toast = useToast();
@@ -141,27 +145,32 @@ export function DriverCashVouchers({
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <Card className="border-zinc-200 dark:border-zinc-800">
+      <Card className="border-line bg-surface">
         <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2">
-          <CardTitle className="text-sm font-semibold">Cash with the office this month</CardTitle>
-          {settlement?.status === 'closed' && (
-            <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600">
-              <Lock className="h-3.5 w-3.5" />
-              Settled
-            </span>
-          )}
+          <div className="flex items-center gap-2">
+            <CardTitle className="text-sm font-semibold">Month Breakdown</CardTitle>
+            {settlement?.status === 'closed' && (
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600">
+                <Lock className="h-3.5 w-3.5" />
+                Settled
+              </span>
+            )}
+          </div>
+          {monthSelector}
         </CardHeader>
         <CardContent className="space-y-3">
           {!settlement ? (
             <div className="h-32 bg-zinc-100 dark:bg-zinc-800 rounded-xl animate-pulse" />
           ) : (
             <>
-              <SettlementBreakdown s={settlement} />
-              <p className="text-sm font-semibold">
+              <SettlementBreakdown s={settlement} liveEstimatedPay={liveEstimatedPay} />
+              <p className="text-sm font-semibold text-ink">
                 {balanceWords(
                   settlement.status === 'closed'
                     ? (settlement.carried_forward ?? 0)
-                    : settlement.closing_balance,
+                    : settlement.status === 'open' && Number(settlement.driver_pay) === 0 && liveEstimatedPay > 0
+                      ? Math.round((Number(settlement.closing_balance) - liveEstimatedPay) * 100) / 100
+                      : settlement.closing_balance,
                   'office'
                 )}
                 {settlement.status === 'closed' ? ' (settled)' : ''}
@@ -323,9 +332,9 @@ export function DriverCashVouchers({
         </CardContent>
       </Card>
 
-      <Card className="border-zinc-200 dark:border-zinc-800">
+      <Card className="border-line bg-surface">
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-semibold">Cash handovers this month</CardTitle>
+          <CardTitle className="text-sm font-semibold">Handovers This Month</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
           <div className="grid grid-cols-3 gap-2 text-center">

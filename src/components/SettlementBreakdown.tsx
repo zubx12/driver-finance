@@ -14,28 +14,56 @@ export function balanceWords(n: number, who: 'office' | 'driver'): string {
 }
 
 /** The settlement formula, line by line (money-flow plan §2). */
-export function SettlementBreakdown({ s }: { s: DriverSettlement }) {
+export function SettlementBreakdown({
+  s,
+  liveEstimatedPay = 0,
+}: {
+  s: DriverSettlement;
+  liveEstimatedPay?: number;
+}) {
+  const effectivePay =
+    s.status === 'open' && Number(s.driver_pay) === 0 && liveEstimatedPay > 0
+      ? liveEstimatedPay
+      : s.driver_pay;
+  const isLiveEstimate = s.status === 'open' && Number(s.driver_pay) === 0 && liveEstimatedPay > 0;
+  const effectiveClosing =
+    s.status === 'open' && isLiveEstimate
+      ? Math.round((Number(s.closing_balance) - effectivePay) * 100) / 100
+      : s.closing_balance;
+
   const lines: { label: string; value: number; hint?: string }[] = [
-    { label: 'Opening balance', value: s.opening_balance, hint: 'carried from last month' },
+    ...(Number(s.opening_balance) !== 0
+      ? [{ label: 'Opening balance', value: s.opening_balance, hint: 'carried from last month' }]
+      : []),
     { label: 'Cash collected', value: s.cash_collected },
-    { label: 'Vouchers collected in cash', value: s.vouchers_collected },
-    { label: 'Expenses paid by the driver', value: -s.expenses_paid },
-    { label: 'Driver pay', value: -s.driver_pay, hint: s.pay_lines.length > 1 ? s.pay_lines.map(p => `${p.vehicle} ${fmt(p.driver_pay)}`).join(', ') : undefined },
-    { label: 'Cash handed over (confirmed)', value: -s.handovers_confirmed },
+    ...(Number(s.vouchers_collected) !== 0
+      ? [{ label: 'Vouchers collected in cash', value: s.vouchers_collected }]
+      : []),
+    { label: 'Expenses paid by driver', value: -s.expenses_paid },
+    {
+      label: isLiveEstimate ? 'Earned pay (live)' : 'Driver pay',
+      value: -effectivePay,
+      hint: isLiveEstimate
+        ? 'commission / salary up to today'
+        : s.pay_lines.length > 1
+          ? s.pay_lines.map(p => `${p.vehicle} ${fmt(p.driver_pay)}`).join(', ')
+          : undefined,
+    },
+    { label: 'Cash handed over', value: -s.handovers_confirmed },
   ];
   return (
     <div className="text-sm">
       {lines.map(l => (
-        <div key={l.label} className="flex justify-between gap-3 py-1">
+        <div key={l.label} className="flex justify-between gap-3 py-1.5">
           <span className="text-zinc-600 dark:text-zinc-400">
             {l.label}{l.hint && <span className="block text-[11px] text-zinc-400">{l.hint}</span>}
           </span>
-          <span className={`tabular-nums ${l.value < 0 ? 'text-rose-600' : ''}`}>{signed(l.value)}</span>
+          <span className={`tabular-nums font-medium ${l.value < 0 ? 'text-rose-600' : ''}`}>{signed(l.value)}</span>
         </div>
       ))}
-      <div className="flex justify-between gap-3 pt-2 mt-1 border-t border-zinc-200 dark:border-zinc-800 font-bold">
-        <span>Closing balance</span>
-        <span className="tabular-nums">{signed(s.closing_balance)}</span>
+      <div className="flex justify-between gap-3 pt-2.5 mt-1 border-t border-zinc-200 dark:border-zinc-800 font-bold">
+        <span>{s.status === 'closed' ? 'Closing balance' : 'Month balance'}</span>
+        <span className="tabular-nums">{signed(effectiveClosing)}</span>
       </div>
       {s.status === 'closed' && (
         <>
