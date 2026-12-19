@@ -17,6 +17,7 @@ import {
 import { Card, CardContent } from '@/components/ui/card';
 import { useDriver } from '@/contexts/DriverContext';
 import { DriverLoadingScreen } from '@/components/driver/DriverLoadingScreen';
+import { PushReminderOptIn } from '@/components/driver/PushReminderOptIn';
 import { useMyExpenses, useMyHandovers, useMyRides } from '@/lib/db/use-my-entries';
 import { addDays, riyadhToday } from '@/lib/dates';
 import { formatSar } from '@/lib/format';
@@ -185,6 +186,9 @@ export default function DriverDashboard() {
           })}
         </div>
       )}
+
+      {/* One-tap phone reminder opt-in (auto-hides once enabled) */}
+      <PushReminderOptIn variant="home" />
 
       {/* 2 Big Primary Buttons */}
       <div className="grid grid-cols-2 gap-3">

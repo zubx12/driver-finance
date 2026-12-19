@@ -19,6 +19,7 @@ import {
 import { clearDriverProfileCache, useDriver } from '@/contexts/DriverContext';
 import { DriverLoadingScreen } from '@/components/driver/DriverLoadingScreen';
 import { InstallAppButton } from '@/components/driver/InstallAppButton';
+import { PushReminderOptIn } from '@/components/driver/PushReminderOptIn';
 import { createClient } from '@/lib/supabase/client';
 import { db } from '@/lib/db/dexie';
 import { formatSar } from '@/lib/format';
@@ -280,6 +281,9 @@ export default function DriverProfilePage() {
 
       {/* Install on Phone */}
       <InstallAppButton variant="card" />
+
+      {/* Phone Alerts Toggle */}
+      <PushReminderOptIn variant="profile" />
 
       {/* Change Password */}
       <div className="bg-surface rounded-2xl border border-line overflow-hidden">

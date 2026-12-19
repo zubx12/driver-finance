@@ -678,13 +678,47 @@ export async function fetchRealtimeBootstrap() {
       supabase.rpc('get_admin_nav_counts'),
     ]);
 
+  const rawAlerts = Array.isArray(alertsRes.data)
+    ? (alertsRes.data as Array<Record<string, unknown>>)
+    : [];
+  const alertDriverIds = Array.from(
+    new Set(
+      rawAlerts
+        .map((a) => (typeof a.driver_id === 'string' ? a.driver_id : ''))
+        .filter(Boolean)
+    )
+  );
+
+  let enrichedAlerts = rawAlerts;
+  if (alertDriverIds.length > 0) {
+    const [phonesRes, subsRes] = await Promise.all([
+      admin.from('drivers').select('id, phone').in('id', alertDriverIds),
+      admin.from('driver_push_subscriptions').select('driver_id').in('driver_id', alertDriverIds),
+    ]);
+    const phoneByDriver = new Map<string, string | null>();
+    for (const d of (phonesRes.data ?? []) as Array<{ id: string; phone: string | null }>) {
+      phoneByDriver.set(d.id, d.phone ?? null);
+    }
+    const pushDrivers = new Set<string>(
+      ((subsRes.data ?? []) as Array<{ driver_id: string }>).map((s) => s.driver_id)
+    );
+    enrichedAlerts = rawAlerts.map((a) => {
+      const id = typeof a.driver_id === 'string' ? a.driver_id : '';
+      return {
+        ...a,
+        driver_phone: phoneByDriver.get(id) ?? null,
+        has_push: pushDrivers.has(id),
+      };
+    });
+  }
+
   return {
     rides: ridesRes.data ?? [],
     expenses: expensesRes.data ?? [],
     handovers: handoversRes.data ?? [],
     corrections: correctionsRes.data ?? [],
     pendingCorrectionCount: corrCountRes.count ?? 0,
-    alerts: Array.isArray(alertsRes.data) ? alertsRes.data : [],
+    alerts: enrichedAlerts,
     counts: countsRes.error ? null : countsRes.data,
   };
 }

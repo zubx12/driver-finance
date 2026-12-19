@@ -13,9 +13,14 @@ import {
   Radio,
   CheckCheck,
   ArrowRight,
+  BellRing,
+  MessageCircle,
+  Check,
 } from 'lucide-react';
 import { useAdminRealtime } from '@/lib/realtime/AdminRealtimeContext';
-import type { AdminNotification, NotificationKind } from '@/lib/realtime/use-realtime-admin';
+import type { AdminNotification, ComplianceAlert, NotificationKind } from '@/lib/realtime/use-realtime-admin';
+import { useToast } from '@/components/ui/ToastProvider';
+import { whatsappPhoneDigits } from '@/lib/push/whatsapp';
 
 type FilterTab = 'all' | 'alerts' | NotificationKind;
 
@@ -66,7 +71,57 @@ export function AdminNotificationBell() {
   } = useAdminRealtime();
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<FilterTab>('all');
+  const [sendingId, setSendingId] = useState<string | null>(null);
+  const [sentIds, setSentIds] = useState<Record<string, boolean>>({});
   const containerRef = useRef<HTMLDivElement>(null);
+  const toast = useToast();
+
+  const handleSendPush = async (alert: ComplianceAlert) => {
+    if (sendingId) return;
+    setSendingId(alert.id);
+    try {
+      const msgBody =
+        alert.daysMissing && alert.daysMissing >= 1
+          ? `Assalamu Alaikum ${alert.driverName}, please add your rides for the last ${alert.daysMissing} days.`
+          : `Assalamu Alaikum ${alert.driverName}, please update today's rides and expenses in the app.`;
+      const res = await fetch('/api/admin/notify-driver', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          driverId: alert.driverId,
+          title: 'Ride Entry Reminder',
+          body: msgBody,
+          url: '/driver/add-ride',
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        sent?: number;
+        configured?: boolean;
+        error?: string;
+      };
+      if (!res.ok) {
+        toast.error('Push Failed', json.error || 'Could not send reminder.');
+        return;
+      }
+      if (json.configured === false) {
+        toast.error('Push Not Configured', 'Add VAPID keys in environment variables.');
+        return;
+      }
+      if ((json.sent ?? 0) > 0) {
+        setSentIds((prev) => ({ ...prev, [alert.id]: true }));
+        toast.success('Reminder Sent', `Push notification sent to ${alert.driverName}.`);
+      } else {
+        toast.info(
+          'No Active Phone Subscription',
+          `${alert.driverName} has not turned on alerts yet. Use WhatsApp Remind instead.`
+        );
+      }
+    } catch {
+      toast.error('Network Error', 'Could not send reminder.');
+    } finally {
+      setSendingId(null);
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -206,58 +261,116 @@ export function AdminNotificationBell() {
               ) : (
                 complianceAlerts.map((alert) => {
                   const isDanger = alert.severity === 'danger';
+                  const waDigits = whatsappPhoneDigits(alert.driverPhone);
+                  const waText = encodeURIComponent(
+                    alert.daysMissing && alert.daysMissing >= 1
+                      ? `Assalamu Alaikum ${alert.driverName}, please enter your rides in Driver Finance for the last ${alert.daysMissing} days.`
+                      : `Assalamu Alaikum ${alert.driverName}, please check Driver Finance: ${alert.title}.`
+                  );
+                  const isSending = sendingId === alert.id;
+                  const isSent = Boolean(sentIds[alert.id]);
+
                   return (
-                    <Link
+                    <div
                       key={alert.id}
-                      href={alert.href}
-                      onClick={() => setOpen(false)}
-                      className={`flex items-start gap-3 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-900/60 ${
+                      className={`px-4 py-3 ${
                         isDanger ? 'bg-red-50/40 dark:bg-red-950/15' : 'bg-amber-50/30 dark:bg-amber-950/10'
                       }`}
                     >
-                      <div
-                        className={`h-9 w-9 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
-                          isDanger
-                            ? 'bg-red-100 text-danger dark:bg-red-950/50 dark:text-red-400'
-                            : 'bg-amber-100 text-warning dark:bg-amber-950/50 dark:text-gold'
-                        }`}
+                      <Link
+                        href={alert.href}
+                        onClick={() => setOpen(false)}
+                        className="flex items-start gap-3 hover:opacity-90"
                       >
-                        {isDanger ? (
-                          <ShieldAlert className="h-5 w-5" strokeWidth={1.75} />
-                        ) : (
-                          <AlertTriangle className="h-5 w-5" strokeWidth={1.75} />
-                        )}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between gap-2">
-                          <p className="text-sm font-semibold text-ink dark:text-white truncate">
-                            {alert.driverName}
-                            {alert.vehiclePlate && (
-                              <span className="ml-1.5 text-xs font-normal text-ink-soft">
-                                · {alert.vehiclePlate}
-                              </span>
-                            )}
-                          </p>
-                          <span
-                            className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
-                              isDanger
-                                ? 'bg-red-100 text-danger dark:bg-red-950/50 dark:text-red-400'
-                                : 'bg-amber-100 text-warning dark:bg-amber-950/50 dark:text-gold'
-                            }`}
-                          >
-                            {isDanger ? 'Danger' : 'Reminder'}
-                          </span>
-                        </div>
-                        <p
-                          className={`text-xs font-medium mt-0.5 ${
-                            isDanger ? 'text-danger dark:text-red-400' : 'text-warning dark:text-gold'
+                        <div
+                          className={`h-9 w-9 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
+                            isDanger
+                              ? 'bg-red-100 text-danger dark:bg-red-950/50 dark:text-red-400'
+                              : 'bg-amber-100 text-warning dark:bg-amber-950/50 dark:text-gold'
                           }`}
                         >
-                          {alert.title}
-                        </p>
-                        <p className="text-xs text-ink-soft dark:text-slate-400 mt-0.5">{alert.detail}</p>
+                          {isDanger ? (
+                            <ShieldAlert className="h-5 w-5" strokeWidth={1.75} />
+                          ) : (
+                            <AlertTriangle className="h-5 w-5" strokeWidth={1.75} />
+                          )}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-sm font-semibold text-ink dark:text-white truncate">
+                              {alert.driverName}
+                              {alert.vehiclePlate && (
+                                <span className="ml-1.5 text-xs font-normal text-ink-soft">
+                                  · {alert.vehiclePlate}
+                                </span>
+                              )}
+                            </p>
+                            <span
+                              className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                                isDanger
+                                  ? 'bg-red-100 text-danger dark:bg-red-950/50 dark:text-red-400'
+                                  : 'bg-amber-100 text-warning dark:bg-amber-950/50 dark:text-gold'
+                              }`}
+                            >
+                              {isDanger ? 'Danger' : 'Reminder'}
+                            </span>
+                          </div>
+                          <p
+                            className={`text-xs font-medium mt-0.5 ${
+                              isDanger ? 'text-danger dark:text-red-400' : 'text-warning dark:text-gold'
+                            }`}
+                          >
+                            {alert.title}
+                          </p>
+                          <p className="text-xs text-ink-soft dark:text-slate-400 mt-0.5">{alert.detail}</p>
+                        </div>
+                      </Link>
+
+                      {/* 1-Tap Push & WhatsApp Reminder Actions */}
+                      <div className="mt-2 pl-12 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleSendPush(alert)}
+                          disabled={!alert.hasPush || isSending}
+                          title={
+                            alert.hasPush
+                              ? 'Send push notification to driver phone'
+                              : 'Driver has not enabled phone alerts yet'
+                          }
+                          className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold border transition-colors ${
+                            isSent
+                              ? 'bg-emerald-50 text-success border-emerald-200 dark:bg-emerald-950/40 dark:border-emerald-800'
+                              : alert.hasPush
+                                ? 'bg-navy text-white border-navy hover:opacity-90 cursor-pointer'
+                                : 'bg-slate-100 text-slate-400 border-slate-200 dark:bg-slate-800 dark:text-slate-500 dark:border-slate-700 cursor-not-allowed'
+                          }`}
+                        >
+                          {isSent ? (
+                            <>
+                              <Check className="h-3 w-3" />
+                              Push Sent
+                            </>
+                          ) : (
+                            <>
+                              <BellRing className="h-3 w-3" />
+                              {isSending ? 'Sending…' : alert.hasPush ? 'Send Push' : 'No Push'}
+                            </>
+                          )}
+                        </button>
+
+                        {waDigits && (
+                          <a
+                            href={`https://wa.me/${waDigits}?text=${waText}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold bg-emerald-600 text-white hover:bg-emerald-700"
+                          >
+                            <MessageCircle className="h-3 w-3" />
+                            WhatsApp Remind
+                          </a>
+                        )}
                       </div>
-                    </Link>
+                    </div>
                   );
                 })
               )

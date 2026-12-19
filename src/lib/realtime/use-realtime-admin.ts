@@ -168,6 +168,8 @@ export interface ComplianceAlert {
   driverId: string;
   driverName: string;
   driverCode: string;
+  driverPhone: string | null;
+  hasPush: boolean;
   vehiclePlate: string | null;
   daysMissing: number | null;
   lastRideDate: string | null;
@@ -208,6 +210,8 @@ interface ComplianceAlertRow {
   driver_id: string;
   driver_name: string;
   driver_code: string;
+  driver_phone?: string | null;
+  has_push?: boolean;
   vehicle_plate: string | null;
   days_missing: number | null;
   last_ride_date: string | null;
@@ -225,6 +229,8 @@ function mapComplianceAlert(r: ComplianceAlertRow): ComplianceAlert {
     driverId: r.driver_id,
     driverName: r.driver_name,
     driverCode: r.driver_code,
+    driverPhone: r.driver_phone ?? null,
+    hasPush: Boolean(r.has_push),
     vehiclePlate: r.vehicle_plate,
     daysMissing: r.days_missing,
     lastRideDate: r.last_ride_date,
@@ -267,7 +273,20 @@ export function useRealtimeAdmin(): AdminRealtimeState {
     async function refreshAlerts() {
       const { data: alertRows, error } = await supabase.rpc('get_admin_compliance_alerts');
       if (!error && Array.isArray(alertRows)) {
-        setComplianceAlerts((alertRows as ComplianceAlertRow[]).map(mapComplianceAlert));
+        setComplianceAlerts((prev) => {
+          const prevByDriver = new Map(
+            prev.map((p) => [p.driverId, { driverPhone: p.driverPhone, hasPush: p.hasPush }])
+          );
+          return (alertRows as ComplianceAlertRow[]).map((row) => {
+            const mapped = mapComplianceAlert(row);
+            const cached = prevByDriver.get(mapped.driverId);
+            if (!row.driver_phone && cached) {
+              mapped.driverPhone = cached.driverPhone;
+              mapped.hasPush = cached.hasPush;
+            }
+            return mapped;
+          });
+        });
       }
     }
 
