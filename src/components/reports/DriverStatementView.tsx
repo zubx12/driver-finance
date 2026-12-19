@@ -41,6 +41,8 @@ export function DriverStatementView({
   driverName,
   who,
   sections = DEFAULT_DRIVER_PRINT_SECTIONS,
+  paymentFilter = 'all',
+  searchQuery = '',
   onReceipt,
   onInspectEntry,
 }: {
@@ -48,13 +50,56 @@ export function DriverStatementView({
   driverName: string;
   who: 'office' | 'driver';
   sections?: DriverStatementPrintSections;
+  paymentFilter?: 'all' | 'Cash' | 'Voucher';
+  searchQuery?: string;
   onReceipt?: (path: string) => void;
   onInspectEntry?: (entry: EntryDetailData) => void;
 }) {
   const s = st.settlement;
+  const q = searchQuery.trim().toLowerCase();
   const sum = (xs: { amount: number }[]) => money(xs.reduce((t, x) => t + Number(x.amount), 0));
-  const closingVal = s.status === 'closed' ? (s.carried_forward ?? 0) : s.closing_balance;
+  const liveEstPay = Number(st.live_estimated_pay ?? 0);
+  const isLiveEstimate = s.status === 'open' && Number(s.driver_pay) === 0 && liveEstPay > 0;
+  const effectiveDriverPay = isLiveEstimate ? liveEstPay : Number(s.driver_pay);
+  const closingVal =
+    s.status === 'closed'
+      ? (s.carried_forward ?? 0)
+      : isLiveEstimate
+        ? Math.round((Number(s.closing_balance) - effectiveDriverPay) * 100) / 100
+        : s.closing_balance;
   const hideEmpty = sections.hideEmptySections;
+
+  const filteredCashRides = st.cash_rides.filter((r) => {
+    if (paymentFilter === 'Voucher') return false;
+    if (!q) return true;
+    return [r.route, r.notes, r.vehicle].filter(Boolean).some((v) => String(v).toLowerCase().includes(q));
+  });
+
+  const filteredVouchersCollected = st.vouchers_collected.filter((v) => {
+    if (paymentFilter === 'Cash') return false;
+    if (!q) return true;
+    return [v.payer, v.reference, v.route, v.notes, v.vehicle]
+      .filter(Boolean)
+      .some((val) => String(val).toLowerCase().includes(q));
+  });
+
+  const filteredExpensesPaid = st.expenses_paid.filter((e) => {
+    if (!q) return true;
+    return [e.category, e.description, e.vehicle, e.from]
+      .filter(Boolean)
+      .some((val) => String(val).toLowerCase().includes(q));
+  });
+
+  const hasSubFilter = Boolean(paymentFilter !== 'all' || q);
+  const shownCashTotal = hasSubFilter
+    ? filteredCashRides.reduce((t, r) => t + Number(r.amount), 0)
+    : s.cash_collected;
+  const shownVoucherTotal = hasSubFilter
+    ? filteredVouchersCollected.reduce((t, v) => t + Number(v.amount), 0)
+    : s.vouchers_collected;
+  const shownExpenseTotal = hasSubFilter
+    ? filteredExpensesPaid.reduce((t, e) => t + Number(e.amount), 0)
+    : s.expenses_paid;
 
   return (
     <article className="space-y-6 text-zinc-900 dark:text-zinc-100 print:text-black">
@@ -63,7 +108,11 @@ export function DriverStatementView({
         <div className="bg-navy text-white px-5 py-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-widest text-gold">
-              Driver Statement · {monthLabel(s.period_start.slice(0, 7))}
+              {s.period_start.slice(0, 7) === s.period_end.slice(0, 7) &&
+              s.period_start.endsWith('-01') &&
+              Number(s.period_end.slice(8)) >= 28
+                ? `Driver Statement · ${monthLabel(s.period_start.slice(0, 7))}`
+                : `Custom Statement · ${s.period_start} to ${s.period_end}`}
             </p>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight mt-0.5">{driverName}</h1>
           </div>
@@ -112,7 +161,7 @@ export function DriverStatementView({
               Cash Collected
             </p>
             <p className="text-base font-bold text-emerald-900 dark:text-emerald-200 tabular-nums mt-0.5">
-              {formatSar(s.cash_collected)}
+              {formatSar(shownCashTotal)}
             </p>
           </div>
           <div className="rounded-xl border border-amber-200 bg-amber-50/70 dark:border-amber-900/40 dark:bg-amber-950/20 px-3.5 py-2.5">
@@ -120,7 +169,7 @@ export function DriverStatementView({
               V Collected
             </p>
             <p className="text-base font-bold text-amber-900 dark:text-amber-200 tabular-nums mt-0.5">
-              {formatSar(s.vouchers_collected)}
+              {formatSar(shownVoucherTotal)}
             </p>
           </div>
           <div className="rounded-xl border border-rose-200 bg-rose-50/70 dark:border-rose-900/40 dark:bg-rose-950/20 px-3.5 py-2.5">
@@ -128,15 +177,15 @@ export function DriverStatementView({
               Expenses Paid
             </p>
             <p className="text-base font-bold text-rose-900 dark:text-rose-200 tabular-nums mt-0.5">
-              {formatSar(s.expenses_paid)}
+              {formatSar(shownExpenseTotal)}
             </p>
           </div>
           <div className="rounded-xl border border-navy/20 bg-navy/5 dark:border-slate-700 dark:bg-slate-900/50 px-3.5 py-2.5">
             <p className="text-[10px] font-bold uppercase tracking-wider text-navy dark:text-gold">
-              Driver Pay
+              {isLiveEstimate ? 'Driver Pay (Live)' : 'Driver Pay'}
             </p>
             <p className="text-base font-bold text-ink tabular-nums mt-0.5">
-              {formatSar(s.driver_pay)}
+              {formatSar(effectiveDriverPay)}
             </p>
           </div>
           <div
@@ -165,7 +214,7 @@ export function DriverStatementView({
       {sections.settlement && (
         <ReportSection title="Settlement Breakdown" accent="navy">
           <div className="max-w-md space-y-2">
-            <SettlementBreakdown s={s} />
+            <SettlementBreakdown s={s} liveEstimatedPay={liveEstPay} />
             <p className="text-sm font-semibold">
               {balanceWords(closingVal, who)}
               {s.status === 'closed' && (s.carried_forward ?? 0) !== 0
@@ -176,14 +225,14 @@ export function DriverStatementView({
         </ReportSection>
       )}
 
-      {sections.cashRides && (!hideEmpty || st.cash_rides.length > 0) && (
+      {sections.cashRides && (!hideEmpty || filteredCashRides.length > 0) && (
         <ReportSection
           title="Cash Rides"
           accent="emerald"
-          note={`${st.cash_rides.length} rides · ${formatSar(st.cash_rides.reduce((t, r) => t + Number(r.amount), 0))}`}
+          note={`${filteredCashRides.length} rides · ${formatSar(filteredCashRides.reduce((t, r) => t + Number(r.amount), 0))}`}
         >
           <ReportTable
-            rows={st.cash_rides}
+            rows={filteredCashRides}
             empty="No cash rides."
             columns={[
               { label: 'Date', cell: (r) => r.date },
@@ -234,19 +283,19 @@ export function DriverStatementView({
                   ]
                 : []),
             ]}
-            footer={['Total', '', '', sum(st.cash_rides), ...(onInspectEntry ? [''] : [])]}
+            footer={['Total', '', '', sum(filteredCashRides), ...(onInspectEntry ? [''] : [])]}
           />
         </ReportSection>
       )}
 
-      {sections.vouchersCollected && (!hideEmpty || st.vouchers_collected.length > 0) && (
+      {sections.vouchersCollected && (!hideEmpty || filteredVouchersCollected.length > 0) && (
         <ReportSection
           title="V (Vouchers) Collected in Cash"
           accent="amber"
-          note={`${st.vouchers_collected.length} vouchers · ${formatSar(st.vouchers_collected.reduce((t, v) => t + Number(v.amount), 0))}`}
+          note={`${filteredVouchersCollected.length} vouchers · ${formatSar(filteredVouchersCollected.reduce((t, v) => t + Number(v.amount), 0))}`}
         >
           <ReportTable
-            rows={st.vouchers_collected}
+            rows={filteredVouchersCollected}
             empty="No V (vouchers) collected."
             columns={[
               { label: 'Collected on', cell: (v) => v.collected_on },
@@ -296,21 +345,21 @@ export function DriverStatementView({
               '',
               '',
               '',
-              sum(st.vouchers_collected),
+              sum(filteredVouchersCollected),
               ...(onInspectEntry ? [''] : []),
             ]}
           />
         </ReportSection>
       )}
 
-      {sections.expensesPaid && (!hideEmpty || st.expenses_paid.length > 0) && (
+      {sections.expensesPaid && (!hideEmpty || filteredExpensesPaid.length > 0) && (
         <ReportSection
           title="Expenses Paid by Driver"
           accent="rose"
-          note={`${formatSar(st.expenses_paid.reduce((t, e) => t + Number(e.amount), 0))}`}
+          note={`${formatSar(filteredExpensesPaid.reduce((t, e) => t + Number(e.amount), 0))}`}
         >
           <ReportTable
-            rows={st.expenses_paid}
+            rows={filteredExpensesPaid}
             empty="No expenses paid by the driver."
             columns={[
               { label: 'Date', cell: (e) => e.date },
@@ -379,7 +428,7 @@ export function DriverStatementView({
               '',
               '',
               '',
-              sum(st.expenses_paid),
+              sum(filteredExpensesPaid),
               ...(onReceipt || onInspectEntry ? [''] : []),
             ]}
           />

@@ -113,31 +113,64 @@ export function VehicleMonthReportView({
   r,
   sections = DEFAULT_VEHICLE_PRINT_SECTIONS,
   selectedDrivers = null,
+  paymentFilter = 'all',
+  searchQuery = '',
   onReceipt,
   onInspectEntry,
 }: {
   r: VehicleMonthReport;
   sections?: VehicleReportPrintSections;
   selectedDrivers?: string[] | null;
+  paymentFilter?: 'all' | 'Cash' | 'Voucher';
+  searchQuery?: string;
   onReceipt?: (path: string) => void;
   onInspectEntry?: (entry: EntryDetailData) => void;
 }) {
   const p = r.payout;
   const vehicleLabel = `${r.vehicle.plate_number} · ${r.vehicle.make} ${r.vehicle.model}`;
   const allRides = r.rides ?? [];
+  const q = searchQuery.trim().toLowerCase();
 
   const allowedDrivers =
     selectedDrivers && selectedDrivers.length > 0 ? new Set(selectedDrivers) : null;
 
-  const filteredRides = allowedDrivers
-    ? allRides.filter((x) => allowedDrivers.has(x.driver?.trim() || 'Unassigned / Office'))
-    : allRides;
-  const filteredVouchers = allowedDrivers
-    ? r.vouchers.filter((v) => allowedDrivers.has(v.driver?.trim() || 'Unassigned / Office'))
-    : r.vouchers;
-  const filteredExpenses = allowedDrivers
-    ? r.expenses.filter((e) => allowedDrivers.has(e.driver?.trim() || 'Unassigned / Office'))
-    : r.expenses;
+  const matchesRideSearch = (x: RideItem) => {
+    if (!q) return true;
+    return [x.route, x.notes, x.payer, x.reference, x.driver, x.payment_method]
+      .filter(Boolean)
+      .some((v) => String(v).toLowerCase().includes(q));
+  };
+
+  const filteredRides = allRides.filter((x) => {
+    if (allowedDrivers && !allowedDrivers.has(x.driver?.trim() || 'Unassigned / Office')) {
+      return false;
+    }
+    if (paymentFilter !== 'all' && x.payment_method !== paymentFilter) return false;
+    return matchesRideSearch(x);
+  });
+
+  const filteredVouchers = r.vouchers.filter((v) => {
+    if (paymentFilter === 'Cash') return false;
+    if (allowedDrivers && !allowedDrivers.has(v.driver?.trim() || 'Unassigned / Office')) {
+      return false;
+    }
+    if (!q) return true;
+    return [v.payer, v.reference, v.driver]
+      .filter(Boolean)
+      .some((val) => String(val).toLowerCase().includes(q));
+  });
+
+  const filteredExpenses = r.expenses.filter((e) => {
+    if (allowedDrivers && !allowedDrivers.has(e.driver?.trim() || 'Unassigned / Office')) {
+      return false;
+    }
+    if (!q) return true;
+    return [e.category, e.description, e.driver]
+      .filter(Boolean)
+      .some((val) => String(val).toLowerCase().includes(q));
+  });
+
+  const hasSubFilter = Boolean(allowedDrivers || paymentFilter !== 'all' || q);
 
   const driverGroups = buildVehicleDriverGroups(r, filteredRides, filteredExpenses).filter(
     (g) => !allowedDrivers || allowedDrivers.has(g.key)
@@ -153,8 +186,24 @@ export function VehicleMonthReportView({
     .reduce((s, x) => s + Number(x.amount), 0);
   const totalRevenue = filteredRides.reduce((s, x) => s + Number(x.amount), 0);
   const totalExpenses = filteredExpenses.reduce((s, x) => s + Number(x.amount), 0);
-  const driverPayTotal = p ? Number(p.driver_pay_total) : r.driver_pay.reduce((s, d) => s + Number(d.amount), 0);
-  const netProfit = p ? Number(p.company_net) : totalRevenue - totalExpenses - driverPayTotal;
+
+  const scopedDriverPayRows = allowedDrivers
+    ? r.driver_pay.filter((d) => allowedDrivers.has(d.driver))
+    : r.driver_pay;
+
+  const driverPayTotal = hasSubFilter
+    ? paymentFilter === 'all' && !q
+      ? scopedDriverPayRows.reduce((s, d) => s + Number(d.amount), 0)
+      : 0
+    : p
+      ? Number(p.driver_pay_total)
+      : r.driver_pay.reduce((s, d) => s + Number(d.amount), 0);
+
+  const netProfit = hasSubFilter
+    ? totalRevenue - totalExpenses - driverPayTotal
+    : p
+      ? Number(p.company_net)
+      : totalRevenue - totalExpenses - driverPayTotal;
 
   const driverTopLabel =
     driverGroups.length === 0
@@ -299,7 +348,11 @@ export function VehicleMonthReportView({
         <div className="bg-navy text-white px-5 py-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-widest text-gold">
-              Monthly Vehicle Report · {monthLabel(r.period_start.slice(0, 7))}
+              {r.period_start.slice(0, 7) === r.period_end.slice(0, 7) &&
+              r.period_start.endsWith('-01') &&
+              Number(r.period_end.slice(8)) >= 28
+                ? `Monthly Vehicle Report · ${monthLabel(r.period_start.slice(0, 7))}`
+                : `Custom Vehicle Report · ${r.period_start} to ${r.period_end}`}
             </p>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight mt-0.5">
               {vehicleLabel} {r.vehicle.year}
@@ -313,7 +366,13 @@ export function VehicleMonthReportView({
                   : 'bg-amber-500/20 text-amber-200 border border-amber-400/40'
               }`}
             >
-              {p ? (p.status === 'finalized' ? 'FINALIZED' : 'DRAFT') : 'OPEN'}
+              {p
+                ? p.status === 'finalized'
+                  ? 'FINALIZED'
+                  : p.status === 'draft'
+                    ? 'LIVE · DRAFT'
+                    : 'LIVE'
+                : 'OPEN'}
             </span>
             <p className="text-[11px] text-white/80 mt-1">
               {r.period_start} to {r.period_end}
@@ -378,7 +437,11 @@ export function VehicleMonthReportView({
             }`}
           >
             <p className="text-[10px] font-bold uppercase tracking-wider text-ink-soft">
-              {p ? 'Company Net' : 'Est. Net'}
+              {hasSubFilter
+                ? 'Filtered Net'
+                : p?.status === 'finalized'
+                  ? 'Company Net'
+                  : 'Company Net (Live)'}
             </p>
             <p className="text-base font-bold text-ink tabular-nums mt-0.5">
               {formatSar(netProfit)}

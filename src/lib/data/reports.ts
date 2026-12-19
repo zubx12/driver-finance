@@ -39,7 +39,7 @@ export interface VehicleMonthReport {
   }[];
   adjustments: { amount: Num; reason: string; source_type: string | null; created_at: string }[];
   payout: null | {
-    calculation_id: string; status: 'draft' | 'finalized';
+    calculation_id: string | null; status: 'draft' | 'finalized' | 'live';
     total_revenue: Num; total_expenses: Num; company_expenses: Num; charged_expenses: Num;
     adjustments_total: Num; driver_pay_total: Num; net_revenue: Num;
     loss_brought_forward: Num; loss_carried_forward: Num; company_net: Num;
@@ -54,6 +54,7 @@ export interface VehicleMonthReport {
 
 export interface DriverStatement {
   settlement: DriverSettlement;
+  live_estimated_pay?: Num;
   /** Employment periods touching the month (joined, last working day, left). */
   employment?: { joined_on: string; last_working_day: string | null; left_on: string | null; leave_reason: string | null }[];
   assignments: { vehicle: string; from: string; to: string | null }[];

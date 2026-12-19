@@ -4,10 +4,11 @@ import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { AlertCircle, Download, Printer } from 'lucide-react';
+import { AlertCircle, Download, Printer, Search, X } from 'lucide-react';
 import { ReceiptModal } from '@/components/admin/ReceiptModal';
 import { EntryDetailModal, type EntryDetailData } from '@/components/admin/EntryDetailModal';
 import { currentMonth } from '@/lib/data/settlements';
+import { riyadhToday } from '@/lib/dates';
 import {
   driverStatementCsv,
   vehicleReportCsv,
@@ -77,9 +78,14 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
   const linkMonth = params.get('month') ?? '';
 
   const [kind, setKind] = useState<Kind>(linkKind);
+  const [periodMode, setPeriodMode] = useState<'month' | 'custom'>('month');
   const [month, setMonth] = useState(
     /^\d{4}-\d{2}$/.test(linkMonth) ? linkMonth : currentMonth()
   );
+  const [fromDate, setFromDate] = useState(`${currentMonth()}-01`);
+  const [toDate, setToDate] = useState(riyadhToday());
+  const [paymentFilter, setPaymentFilter] = useState<'all' | 'Cash' | 'Voucher'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [vehicles, setVehicles] = useState<ReportSelectOption[]>(
     initialOptions?.vehicles ?? cachedOptions?.vehicles ?? []
   );
@@ -141,10 +147,16 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
   }, [initialOptions]);
 
   const selectedId = kind === 'vehicle' ? vehicleId : driverId;
+  const periodToken =
+    periodMode === 'custom'
+      ? fromDate && toDate && fromDate <= toDate
+        ? `${fromDate}..${toDate}`
+        : ''
+      : month;
 
   useEffect(() => {
-    if (!selectedId || !month) return;
-    const key = `${kind}:${selectedId}:${month}`;
+    if (!selectedId || !periodToken) return;
+    const key = `${kind}:${selectedId}:${periodToken}`;
     const controller = new AbortController();
     let active = true;
 
@@ -164,7 +176,10 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
         return;
       }
 
-      const qs = new URLSearchParams({ kind, id: selectedId, month });
+      const qs =
+        periodMode === 'custom'
+          ? new URLSearchParams({ kind, id: selectedId, from: fromDate, to: toDate })
+          : new URLSearchParams({ kind, id: selectedId, month });
       const res = await fetch(`/api/admin/monthly-report?${qs.toString()}`, {
         signal: controller.signal,
       });
@@ -197,11 +212,11 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
       active = false;
       controller.abort();
     };
-  }, [kind, selectedId, month]);
+  }, [kind, selectedId, periodMode, month, fromDate, toDate, periodToken]);
 
   const choose = (k: Kind, id: string) => {
-    const key = `${k}:${id}:${month}`;
-    if (id && !reportCache.has(key)) setLoading(true);
+    const key = `${k}:${id}:${periodToken}`;
+    if (id && periodToken && !reportCache.has(key)) setLoading(true);
     setSelectedDrivers(null);
     if (k === 'vehicle') setVehicleId(id);
     else setDriverId(id);
@@ -214,7 +229,7 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
     setError(null);
     setSelectedDrivers(null);
     const id = k === 'vehicle' ? vehicleId : driverId;
-    setLoading(Boolean(id) && !reportCache.has(`${k}:${id}:${month}`));
+    setLoading(Boolean(id) && Boolean(periodToken) && !reportCache.has(`${k}:${id}:${periodToken}`));
     setKind(k);
   };
 
@@ -227,16 +242,18 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
 
   const driverName = drivers.find((d) => d.id === driverId)?.label ?? 'Driver';
   const shown = kind === 'vehicle' ? report : statement;
+  const periodFileSlug =
+    periodMode === 'custom' ? `${fromDate}_to_${toDate}` : month;
 
   const exportCsv = () => {
     if (kind === 'vehicle' && report) {
       downloadCsv(
-        `vehicle-report-${report.vehicle.plate_number}-${month}.csv`,
+        `vehicle-report-${report.vehicle.plate_number}-${periodFileSlug}.csv`,
         vehicleReportCsv(report)
       );
     } else if (kind === 'driver' && statement) {
       downloadCsv(
-        `driver-statement-${driverName.replace(/\s+/g, '-')}-${month}.csv`,
+        `driver-statement-${driverName.replace(/\s+/g, '-')}-${periodFileSlug}.csv`,
         driverStatementCsv(statement, driverName)
       );
     }
@@ -406,16 +423,81 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
                 ))}
               </select>
             </label>
-            <label className="text-xs font-semibold text-zinc-500 flex flex-col gap-1">
-              <span>Month</span>
-              <Input
-                type="month"
-                max={currentMonth()}
-                value={month}
-                onChange={(e) => changeMonth(e.target.value)}
-                className="h-9 w-44"
-              />
-            </label>
+            <div className="flex flex-col gap-1">
+              <span className="text-xs font-semibold text-zinc-500">Period</span>
+              <div className="flex rounded-lg border border-zinc-300 dark:border-zinc-700 overflow-hidden h-9">
+                {(
+                  [
+                    ['month', 'Month'],
+                    ['custom', 'Custom Dates'],
+                  ] as const
+                ).map(([pm, label]) => (
+                  <button
+                    key={pm}
+                    type="button"
+                    onClick={() => {
+                      if (pm === periodMode) return;
+                      if (pm === 'custom') {
+                        const baseMonth = month || currentMonth();
+                        const today = riyadhToday();
+                        const isCurMonth = baseMonth === currentMonth();
+                        const [yr, mo] = baseMonth.split('-').map(Number);
+                        const lastDay = new Date(Date.UTC(yr, mo, 0)).toISOString().slice(0, 10);
+                        setFromDate(`${baseMonth}-01`);
+                        setToDate(isCurMonth ? today : lastDay);
+                      }
+                      setPeriodMode(pm);
+                    }}
+                    className={`px-3 text-xs font-semibold cursor-pointer ${
+                      periodMode === pm ? 'bg-navy text-white' : 'text-zinc-600 dark:text-zinc-300'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {periodMode === 'month' ? (
+              <label className="text-xs font-semibold text-zinc-500 flex flex-col gap-1">
+                <span>Month</span>
+                <Input
+                  type="month"
+                  max={currentMonth()}
+                  value={month}
+                  onChange={(e) => changeMonth(e.target.value)}
+                  className="h-9 w-44"
+                />
+              </label>
+            ) : (
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="text-xs font-semibold text-zinc-500 flex flex-col gap-1">
+                  <span>From</span>
+                  <Input
+                    type="date"
+                    max={toDate || riyadhToday()}
+                    value={fromDate}
+                    onChange={(e) => {
+                      const nextFrom = e.target.value;
+                      setFromDate(nextFrom);
+                      if (nextFrom && toDate && nextFrom > toDate) setToDate(nextFrom);
+                    }}
+                    className="h-9 w-38"
+                  />
+                </label>
+                <label className="text-xs font-semibold text-zinc-500 flex flex-col gap-1">
+                  <span>To</span>
+                  <Input
+                    type="date"
+                    min={fromDate}
+                    max={riyadhToday()}
+                    value={toDate}
+                    onChange={(e) => setToDate(e.target.value)}
+                    className="h-9 w-38"
+                  />
+                </label>
+              </div>
+            )}
             <div className="flex gap-2 ml-auto">
               <Button variant="outline" disabled={!shown} onClick={exportCsv} className="h-9 gap-2">
                 <Download className="h-4 w-4" />
@@ -432,6 +514,70 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
             </div>
           </div>
 
+          {/* Custom Filters (Payment Type, Keyword Search & Driver) */}
+          <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center gap-2.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mr-0.5">
+              Custom Filter:
+            </span>
+            <div className="flex rounded-lg border border-zinc-200 dark:border-zinc-700 overflow-hidden h-8 text-xs">
+              {(
+                [
+                  ['all', 'All Payments'],
+                  ['Cash', 'Cash'],
+                  ['Voucher', 'V (Vouchers)'],
+                ] as const
+              ).map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setPaymentFilter(val)}
+                  className={`px-2.5 font-semibold cursor-pointer ${
+                    paymentFilter === val
+                      ? 'bg-navy text-white'
+                      : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative flex-1 min-w-[200px] max-w-xs">
+              <Search className="h-3.5 w-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search route, payer, ref, expense…"
+                className="h-8 pl-8 pr-7 text-xs"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            {(paymentFilter !== 'all' || searchQuery.trim() || selectedDrivers) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPaymentFilter('all');
+                  setSearchQuery('');
+                  setSelectedDrivers(null);
+                }}
+                className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+              >
+                Reset filters
+              </button>
+            )}
+          </div>
+
           <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
             {/* 1-Click Print Presets */}
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -445,12 +591,15 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
                     ['summary', 'Summary Only (1-Page)'],
                     ['revenue', 'Rides & V'],
                     ['costs', 'Expenses & Pay'],
+                    ['custom', 'Custom'],
                   ] as const
                 ).map(([pid, label]) => (
                   <button
                     key={pid}
                     type="button"
-                    onClick={() => applyPreset(pid)}
+                    onClick={() =>
+                      pid === 'custom' ? setReportPreset('custom') : applyPreset(pid)
+                    }
                     className={`px-2.5 py-1 rounded-lg border text-xs font-semibold cursor-pointer ${
                       reportPreset === pid
                         ? 'bg-navy text-white border-navy'
@@ -639,6 +788,8 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
             r={report}
             sections={vehicleSections}
             selectedDrivers={selectedDrivers}
+            paymentFilter={paymentFilter}
+            searchQuery={searchQuery}
             onReceipt={setReceiptPath}
             onInspectEntry={setInspectedEntry}
           />
@@ -650,6 +801,8 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
             driverName={driverName}
             who="office"
             sections={driverSections}
+            paymentFilter={paymentFilter}
+            searchQuery={searchQuery}
             onReceipt={setReceiptPath}
             onInspectEntry={setInspectedEntry}
           />
