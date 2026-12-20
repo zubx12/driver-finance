@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Car, Shield, User, Key, ArrowRight, AlertCircle, Eye, EyeOff, HelpCircle } from 'lucide-react';
@@ -17,16 +17,14 @@ export default function DriverLoginPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showForgotHelp, setShowForgotHelp] = useState(false);
+  const [statusLabel, setStatusLabel] = useState('Signing in…');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    router.prefetch('/driver');
-  }, [router]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
+    setStatusLabel('Signing in…');
     setError(null);
 
     const supabase = createClient();
@@ -44,6 +42,7 @@ export default function DriverLoginPage() {
             ? 'Incorrect username or password. Please check and try again.'
             : result.error.message
         );
+        setIsLoading(false);
         return;
       }
 
@@ -51,12 +50,15 @@ export default function DriverLoginPage() {
       if (!home) {
         setError('Your account role is not recognized. Please contact an administrator.');
         await supabase.auth.signOut();
+        setIsLoading(false);
         return;
       }
-      router.push(home);
+
+      // Keep loading state visible until the new portal unmounts the login screen.
+      setStatusLabel('Opening app…');
+      router.replace(home);
     } catch {
       setError('An unexpected error occurred. Please try again.');
-    } finally {
       setIsLoading(false);
     }
   };
@@ -149,7 +151,7 @@ export default function DriverLoginPage() {
           disabled={isLoading}
           className="w-full h-12 rounded-lg font-semibold flex items-center justify-center gap-2 cursor-pointer bg-navy text-white hover:bg-navy-deep disabled:opacity-60 disabled:cursor-not-allowed"
         >
-          {isLoading ? 'Authenticating...' : 'Sign In'}
+          {isLoading ? statusLabel : 'Sign In'}
           {!isLoading && <ArrowRight className="h-5 w-5" strokeWidth={1.75} />}
         </button>
       </form>

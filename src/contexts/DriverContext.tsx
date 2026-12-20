@@ -1,39 +1,18 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, ReactNode } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { hydrateFromServer, refreshPaymentStatuses, refreshHandovers } from '@/lib/data/hydrateFromServer';
+import {
+  defaultDriverProfile,
+  mapBootToProfile,
+  runWhenIdle,
+  type DriverBootPayload,
+  type DriverProfile,
+  type DriverReminderItem,
+} from '@/lib/driver/boot';
 
-export interface DriverReminderItem {
-  id: string;
-  code: string;
-  severity: 'warning' | 'danger';
-  days_missing: number | null;
-  title: string;
-  detail: string;
-  href: string;
-}
-
-interface DriverProfile {
-  driverId: string;
-  driverName: string;
-  username: string;
-  phone: string | null;
-  iqamaNumber: string | null;
-  agreementNotes: string | null;
-  agreementVersion: number;
-  agreementAcceptedAt: string | null;
-  agreementAcceptedVersion: number | null;
-  status: string;
-  vehicleId: string | null;
-  vehicleMake: string;
-  vehicleModel: string;
-  vehiclePlate: string;
-  payType: 'commission' | 'fixed_salary' | null;
-  commissionRate: number | null;
-  fixedSalary: number | null;
-  bonusRate: number;
-}
+export type { DriverReminderItem, DriverProfile };
 
 interface DriverContextValue extends DriverProfile {
   reminders: DriverReminderItem[];
@@ -104,29 +83,8 @@ export function clearDriverProfileCache() {
   }
 }
 
-const defaultProfile: DriverProfile = {
-  driverId: '',
-  driverName: '',
-  username: '',
-  phone: null,
-  iqamaNumber: null,
-  agreementNotes: null,
-  agreementVersion: 1,
-  agreementAcceptedAt: null,
-  agreementAcceptedVersion: null,
-  status: 'Active',
-  vehicleId: null,
-  vehicleMake: '',
-  vehicleModel: '',
-  vehiclePlate: '',
-  payType: null,
-  commissionRate: null,
-  fixedSalary: null,
-  bonusRate: 0,
-};
-
 const DriverContext = createContext<DriverContextValue>({
-  ...defaultProfile,
+  ...defaultDriverProfile,
   reminders: [],
   loading: true,
   accountClosed: false,
@@ -136,17 +94,75 @@ const DriverContext = createContext<DriverContextValue>({
 let lastBackgroundSyncAt = 0;
 const BACKGROUND_SYNC_COOLDOWN_MS = 60_000;
 
-export function DriverProvider({ children }: { children: ReactNode }) {
-  const [profile, setProfile] = useState<DriverProfile>(defaultProfile);
-  const [reminders, setReminders] = useState<DriverReminderItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [accountClosed, setAccountClosed] = useState(false);
+export function DriverProvider({
+  children,
+  initialUserId = null,
+  initialBoot = null,
+}: {
+  children: ReactNode;
+  initialUserId?: string | null;
+  initialBoot?: DriverBootPayload | null;
+}) {
+  const initialMapped = initialBoot ? mapBootToProfile(initialBoot) : null;
+  const initialClosed = Boolean(initialBoot && !initialBoot.driver);
+
+  const [profile, setProfile] = useState<DriverProfile>(initialMapped ?? defaultDriverProfile);
+  const [reminders, setReminders] = useState<DriverReminderItem[]>(() =>
+    initialUserId ? readCachedReminders(initialUserId) : []
+  );
+  const [loading, setLoading] = useState<boolean>(!initialBoot);
+  const [accountClosed, setAccountClosed] = useState<boolean>(initialClosed);
   const [reloadTick, setReloadTick] = useState(0);
+  const usedInitialRef = useRef(Boolean(initialBoot));
 
   useEffect(() => {
     let active = true;
+    let cancelIdle: (() => void) | undefined;
+
+    function scheduleBackgroundWork(driverId: string, cacheUserId: string, forceSync: boolean) {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      cancelIdle = runWhenIdle(() => {
+        if (!active) return;
+
+        // Non-blocking reminders fetch (never delays Home screen paint)
+        void createClient()
+          .rpc('get_driver_reminders')
+          .then(({ data, error }) => {
+            if (!active || error || !Array.isArray(data)) return;
+            const list = data as DriverReminderItem[];
+            writeCachedReminders(cacheUserId, list);
+            setReminders(list);
+          });
+
+        const now = Date.now();
+        if (forceSync || now - lastBackgroundSyncAt >= BACKGROUND_SYNC_COOLDOWN_MS) {
+          lastBackgroundSyncAt = now;
+          void Promise.allSettled([
+            hydrateFromServer(driverId),
+            refreshPaymentStatuses(driverId),
+            refreshHandovers(driverId),
+          ]).catch((err) => {
+            console.warn('[Hydrate] Background sync warning:', err);
+          });
+        }
+      });
+    }
 
     async function loadDriver() {
+      // Fast path: server layout already hydrated profile in 1 RPC during SSR.
+      if (usedInitialRef.current && reloadTick === 0 && initialBoot) {
+        usedInitialRef.current = false;
+        const mapped = mapBootToProfile(initialBoot);
+        if (!mapped) {
+          clearDriverProfileCache();
+          return;
+        }
+        const cacheKeyId = initialUserId ?? mapped.driverId;
+        writeCachedProfile(cacheKeyId, mapped);
+        scheduleBackgroundWork(mapped.driverId, cacheKeyId, false);
+        return;
+      }
+
       const supabase = createClient();
       const {
         data: { session },
@@ -184,82 +200,24 @@ export function DriverProvider({ children }: { children: ReactNode }) {
           return;
         }
 
-        const boot = (await res.json()) as {
-          driver: {
-            id: string;
-            name: string;
-            username: string | null;
-            phone: string | null;
-            iqama_number: string | null;
-            agreement_notes: string | null;
-            agreement_version: number | null;
-            agreement_accepted_at: string | null;
-            agreement_accepted_version: number | null;
-            status: string;
-            vehicle_id: string | null;
-          } | null;
-          vehicle: { make: string; model: string; plate_number: string } | null;
-          compensation: {
-            compensation_type: 'commission' | 'fixed_salary';
-            commission_percentage: number | null;
-            fixed_salary_amount: number | null;
-            bonus_rate: number | null;
-          } | null;
-          reminders?: DriverReminderItem[];
-          email?: string | null;
-        };
+        const boot = (await res.json()) as DriverBootPayload;
+        const nextProfile = mapBootToProfile(boot);
 
-        if (!boot.driver) {
+        if (!nextProfile) {
           clearDriverProfileCache();
           setAccountClosed(true);
           setLoading(false);
           return;
         }
 
-        setAccountClosed(false);
-        const driver = boot.driver;
-        const comp = boot.compensation;
-        const nextProfile: DriverProfile = {
-          driverId: driver.id,
-          driverName: driver.name,
-          username: driver.username ?? boot.email?.split('@')[0] ?? '',
-          phone: driver.phone ?? null,
-          iqamaNumber: driver.iqama_number ?? null,
-          agreementNotes: driver.agreement_notes ?? null,
-          agreementVersion: driver.agreement_version ?? 1,
-          agreementAcceptedAt: driver.agreement_accepted_at ?? null,
-          agreementAcceptedVersion: driver.agreement_accepted_version ?? null,
-          status: driver.status,
-          vehicleId: driver.vehicle_id,
-          vehicleMake: boot.vehicle?.make ?? '',
-          vehicleModel: boot.vehicle?.model ?? '',
-          vehiclePlate: boot.vehicle?.plate_number ?? '',
-          payType: comp?.compensation_type ?? null,
-          commissionRate: comp?.commission_percentage ?? null,
-          fixedSalary: comp?.fixed_salary_amount ?? null,
-          bonusRate: comp?.bonus_rate ?? 0,
-        };
-
-        const cacheUserId = localUser?.id ?? driver.id;
+        const cacheUserId = localUser?.id ?? nextProfile.driverId;
         writeCachedProfile(cacheUserId, nextProfile);
-        const nextReminders = Array.isArray(boot.reminders) ? boot.reminders : [];
-        writeCachedReminders(cacheUserId, nextReminders);
 
+        setAccountClosed(false);
         setProfile(nextProfile);
-        setReminders(nextReminders);
         setLoading(false);
 
-        const now = Date.now();
-        if (reloadTick > 0 || now - lastBackgroundSyncAt >= BACKGROUND_SYNC_COOLDOWN_MS) {
-          lastBackgroundSyncAt = now;
-          void Promise.allSettled([
-            hydrateFromServer(driver.id),
-            refreshPaymentStatuses(driver.id),
-            refreshHandovers(driver.id),
-          ]).catch((err) => {
-            console.warn('[Hydrate] Background sync warning:', err);
-          });
-        }
+        scheduleBackgroundWork(nextProfile.driverId, cacheUserId, reloadTick > 0);
       } catch {
         // Network error while offline: keep local cached profile running cleanly.
         if (active) setLoading(false);
@@ -269,8 +227,9 @@ export function DriverProvider({ children }: { children: ReactNode }) {
     void loadDriver();
     return () => {
       active = false;
+      cancelIdle?.();
     };
-  }, [reloadTick]);
+  }, [reloadTick, initialBoot, initialUserId]);
 
   const reload = () => {
     setLoading(true);

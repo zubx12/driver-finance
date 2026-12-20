@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { useDriver } from '@/contexts/DriverContext';
+import { runWhenIdle } from '@/lib/driver/boot';
 import { DriverLoadingScreen } from '@/components/driver/DriverLoadingScreen';
 import { PushReminderOptIn } from '@/components/driver/PushReminderOptIn';
 import { useMyExpenses, useMyHandovers, useMyRides } from '@/lib/db/use-my-entries';
@@ -41,13 +42,15 @@ export default function DriverDashboard() {
     loading,
   } = useDriver();
 
-  // Warm key routes on idle so tab & entry navigation feels instant.
+  // Warm secondary driver routes after initial paint during idle time.
   useEffect(() => {
     if (!driverId) return;
-    router.prefetch('/driver/add-ride');
-    router.prefetch('/driver/add-expense');
-    router.prefetch('/driver/history');
-    router.prefetch('/driver/cash');
+    return runWhenIdle(() => {
+      router.prefetch('/driver/add-ride');
+      router.prefetch('/driver/add-expense');
+      router.prefetch('/driver/history');
+      router.prefetch('/driver/cash');
+    }, 1000);
   }, [driverId, router]);
 
   const allRides = useMyRides() ?? [];
