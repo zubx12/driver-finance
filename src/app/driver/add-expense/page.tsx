@@ -209,12 +209,12 @@ function AddExpenseContent() {
 
             {isOther && (
               <div className="space-y-2 pt-2 border-t border-line">
-                <Label className="text-xs font-medium text-ink-soft block">For who?</Label>
+                <Label className="text-xs font-medium text-ink-soft block">Who is this expense for?</Label>
                 <div className="grid grid-cols-3 gap-2">
                   {(
                     [
                       { label: 'Car', alloc: 'Current Vehicle', cat: 'Other Vehicle Expense' },
-                      { label: 'Me', alloc: 'Driver', cat: 'Other Driver Expense' },
+                      { label: 'Me (My Own)', alloc: 'Driver', cat: 'Other Driver Expense' },
                       { label: 'Company', alloc: 'Other / Company', cat: 'Other' },
                     ] as const
                   ).map((opt) => (

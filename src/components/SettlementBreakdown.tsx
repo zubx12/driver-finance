@@ -17,10 +17,13 @@ export function balanceWords(n: number, who: 'office' | 'driver'): string {
 export function SettlementBreakdown({
   s,
   liveEstimatedPay = 0,
+  who = 'office',
 }: {
   s: DriverSettlement;
   liveEstimatedPay?: number;
+  who?: 'office' | 'driver';
 }) {
+  const isDriver = who === 'driver';
   const effectivePay =
     s.status === 'open' && Number(s.driver_pay) === 0 && liveEstimatedPay > 0
       ? liveEstimatedPay
@@ -35,13 +38,27 @@ export function SettlementBreakdown({
     ...(Number(s.opening_balance) !== 0
       ? [{ label: 'Opening balance', value: s.opening_balance, hint: 'carried from last month' }]
       : []),
-    { label: 'Cash collected', value: s.cash_collected },
+    { label: isDriver ? 'Cash you collected' : 'Cash collected', value: s.cash_collected },
     ...(Number(s.vouchers_collected) !== 0
-      ? [{ label: 'Vouchers collected in cash', value: s.vouchers_collected }]
+      ? [
+          {
+            label: isDriver ? 'Vouchers you collected in cash' : 'Vouchers collected in cash',
+            value: s.vouchers_collected,
+          },
+        ]
       : []),
-    { label: 'Expenses paid by driver', value: -s.expenses_paid },
     {
-      label: isLiveEstimate ? 'Earned pay (live)' : 'Driver pay',
+      label: isDriver ? 'Expenses paid by you' : 'Expenses paid by driver',
+      value: -s.expenses_paid,
+    },
+    {
+      label: isDriver
+        ? isLiveEstimate
+          ? 'Your earned pay (live)'
+          : 'Your pay'
+        : isLiveEstimate
+          ? 'Earned pay (live)'
+          : 'Driver pay',
       value: -effectivePay,
       hint: isLiveEstimate
         ? 'commission / salary up to today'
@@ -49,9 +66,17 @@ export function SettlementBreakdown({
           ? s.pay_lines.map(p => `${p.vehicle} ${fmt(p.driver_pay)}`).join(', ')
           : undefined,
     },
-    { label: 'Cash handed over', value: -s.handovers_confirmed },
+    {
+      label: isDriver ? 'Cash you gave office' : 'Cash handed over',
+      value: -s.handovers_confirmed,
+    },
     ...(Number(s.payouts_paid ?? 0) > 0
-      ? [{ label: 'Payouts paid to driver', value: Number(s.payouts_paid) }]
+      ? [
+          {
+            label: isDriver ? 'Money paid to you' : 'Payouts paid to driver',
+            value: Number(s.payouts_paid),
+          },
+        ]
       : []),
   ];
   return (

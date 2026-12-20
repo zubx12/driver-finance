@@ -49,8 +49,8 @@ export default function CashHandoverPage() {
       });
       import('@/lib/sync/sync-engine').then(({ runSync }) => runSync()).catch(() => {});
       toast.success(
-        'Handover Recorded',
-        `${formatSar(amountNum)} · To ${handedTo} (waiting office confirm)`
+        'Cash Sent to Office',
+        `You gave ${formatSar(amountNum)} to ${handedTo} (waiting office confirm)`
       );
       router.push('/driver/cash');
     } catch {
@@ -95,7 +95,7 @@ export default function CashHandoverPage() {
           </section>
 
           <section className="bg-surface dark:bg-zinc-900 rounded-2xl p-4 border border-line space-y-3">
-            <Label className="text-sm font-semibold text-ink block">Given To *</Label>
+            <Label className="text-sm font-semibold text-ink block">Who did you give it to? *</Label>
             <div className="grid grid-cols-2 gap-2">
               {RECIPIENTS.map((name) => (
                 <button
@@ -150,7 +150,7 @@ export default function CashHandoverPage() {
             className="w-full h-14 text-base font-bold rounded-xl bg-navy hover:bg-navy-deep text-white gap-2 disabled:opacity-50"
           >
             <ArrowUpFromLine className="h-5 w-5" />
-            {isSubmitting ? 'Saving…' : 'Save Handover'}
+            {isSubmitting ? 'Sending…' : 'Send Cash to Office'}
           </Button>
         </form>
       </main>

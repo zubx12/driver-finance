@@ -111,8 +111,8 @@ export function DriverStatementView({
               {s.period_start.slice(0, 7) === s.period_end.slice(0, 7) &&
               s.period_start.endsWith('-01') &&
               Number(s.period_end.slice(8)) >= 28
-                ? `Driver Statement · ${monthLabel(s.period_start.slice(0, 7))}`
-                : `Custom Statement · ${s.period_start} to ${s.period_end}`}
+                ? `${who === 'driver' ? 'Your Statement' : 'Driver Statement'} · ${monthLabel(s.period_start.slice(0, 7))}`
+                : `${who === 'driver' ? 'Your Custom Statement' : 'Custom Statement'} · ${s.period_start} to ${s.period_end}`}
             </p>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight mt-0.5">{driverName}</h1>
           </div>
@@ -158,7 +158,7 @@ export function DriverStatementView({
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 [print-color-adjust:exact]">
           <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 dark:border-emerald-900/40 dark:bg-emerald-950/20 px-3.5 py-2.5">
             <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-              Cash Collected
+              {who === 'driver' ? 'Cash You Collected' : 'Cash Collected'}
             </p>
             <p className="text-base font-bold text-emerald-900 dark:text-emerald-200 tabular-nums mt-0.5">
               {formatSar(shownCashTotal)}
@@ -166,7 +166,7 @@ export function DriverStatementView({
           </div>
           <div className="rounded-xl border border-amber-200 bg-amber-50/70 dark:border-amber-900/40 dark:bg-amber-950/20 px-3.5 py-2.5">
             <p className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
-              V Collected
+              {who === 'driver' ? 'V You Collected' : 'V Collected'}
             </p>
             <p className="text-base font-bold text-amber-900 dark:text-amber-200 tabular-nums mt-0.5">
               {formatSar(shownVoucherTotal)}
@@ -174,7 +174,7 @@ export function DriverStatementView({
           </div>
           <div className="rounded-xl border border-rose-200 bg-rose-50/70 dark:border-rose-900/40 dark:bg-rose-950/20 px-3.5 py-2.5">
             <p className="text-[10px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-400">
-              Expenses Paid
+              {who === 'driver' ? 'Expenses Paid by You' : 'Expenses Paid'}
             </p>
             <p className="text-base font-bold text-rose-900 dark:text-rose-200 tabular-nums mt-0.5">
               {formatSar(shownExpenseTotal)}
@@ -182,7 +182,13 @@ export function DriverStatementView({
           </div>
           <div className="rounded-xl border border-navy/20 bg-navy/5 dark:border-slate-700 dark:bg-slate-900/50 px-3.5 py-2.5">
             <p className="text-[10px] font-bold uppercase tracking-wider text-navy dark:text-gold">
-              {isLiveEstimate ? 'Driver Pay (Live)' : 'Driver Pay'}
+              {who === 'driver'
+                ? isLiveEstimate
+                  ? 'Your Pay (Live)'
+                  : 'Your Pay'
+                : isLiveEstimate
+                  ? 'Driver Pay (Live)'
+                  : 'Driver Pay'}
             </p>
             <p className="text-base font-bold text-ink tabular-nums mt-0.5">
               {formatSar(effectiveDriverPay)}
@@ -201,8 +207,12 @@ export function DriverStatementView({
               {Number(closingVal) === 0
                 ? 'Balance'
                 : Number(closingVal) > 0
-                  ? 'Driver Owes'
-                  : 'Office Owes'}
+                  ? who === 'driver'
+                    ? 'You Owe'
+                    : 'Driver Owes'
+                  : who === 'driver'
+                    ? 'Office Owes You'
+                    : 'Office Owes'}
             </p>
             <p className="text-base font-bold text-ink tabular-nums mt-0.5">
               {formatSar(Math.abs(Number(closingVal)))}
@@ -214,7 +224,7 @@ export function DriverStatementView({
       {sections.settlement && (
         <ReportSection title="Settlement Breakdown" accent="navy">
           <div className="max-w-md space-y-2">
-            <SettlementBreakdown s={s} liveEstimatedPay={liveEstPay} />
+            <SettlementBreakdown s={s} liveEstimatedPay={liveEstPay} who={who} />
             <p className="text-sm font-semibold">
               {balanceWords(closingVal, who)}
               {s.status === 'closed' && (s.carried_forward ?? 0) !== 0
@@ -354,13 +364,13 @@ export function DriverStatementView({
 
       {sections.expensesPaid && (!hideEmpty || filteredExpensesPaid.length > 0) && (
         <ReportSection
-          title="Expenses Paid by Driver"
+          title={who === 'driver' ? 'Expenses Paid by You' : 'Expenses Paid by Driver'}
           accent="rose"
           note={`${formatSar(filteredExpensesPaid.reduce((t, e) => t + Number(e.amount), 0))}`}
         >
           <ReportTable
             rows={filteredExpensesPaid}
-            empty="No expenses paid by the driver."
+            empty={who === 'driver' ? 'No expenses paid by you.' : 'No expenses paid by the driver.'}
             columns={[
               { label: 'Date', cell: (e) => e.date },
               {
@@ -437,9 +447,13 @@ export function DriverStatementView({
 
       {sections.handovers && (!hideEmpty || st.handovers.length > 0) && (
         <ReportSection
-          title="Cash Handovers"
+          title={who === 'driver' ? 'Cash You Gave Office' : 'Cash Handovers'}
           accent="navy"
-          note="Only confirmed handovers count in the settlement."
+          note={
+            who === 'driver'
+              ? 'Only confirmed cash handovers count.'
+              : 'Only confirmed handovers count in the settlement.'
+          }
         >
           <ReportTable
             rows={st.handovers}
@@ -471,7 +485,7 @@ export function DriverStatementView({
 
       {(st.payouts ?? []).length > 0 && (
         <ReportSection
-          title="Payouts Paid to Driver"
+          title={who === 'driver' ? 'Money Paid to You' : 'Payouts Paid to Driver'}
           accent="emerald"
           note={`${(st.payouts ?? []).length} payout(s) · ${formatSar((st.payouts ?? []).reduce((t, p) => t + Number(p.amount), 0))}`}
         >

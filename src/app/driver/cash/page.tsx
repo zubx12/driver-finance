@@ -108,15 +108,15 @@ export default function DriverCashPage() {
       <Card className="border-line bg-surface">
         <CardContent className="p-0 divide-y divide-line text-sm">
           <div className="flex justify-between px-4 py-3">
-            <span className="text-ink-soft">Cash from Rides</span>
+            <span className="text-ink-soft">Cash you collected</span>
             <span className="font-bold tabular-nums text-success">+ {formatSar(totalCashRides)}</span>
           </div>
           <div className="flex justify-between px-4 py-3">
-            <span className="text-ink-soft">Paid with Ride Cash</span>
+            <span className="text-ink-soft">Paid by you (ride cash)</span>
             <span className="font-bold tabular-nums text-danger">− {formatSar(totalCashExpenses)}</span>
           </div>
           <div className="flex justify-between px-4 py-3">
-            <span className="text-ink-soft">Given to Office</span>
+            <span className="text-ink-soft">Cash you gave office</span>
             <span className="font-bold tabular-nums text-warning">− {formatSar(totalHandovers)}</span>
           </div>
           <div className="flex justify-between px-4 py-3 bg-canvas">
@@ -129,7 +129,7 @@ export default function DriverCashPage() {
       {/* Cash Handovers Sent */}
       {allHandovers.length > 0 && (
         <section className="space-y-2.5">
-          <h2 className="text-sm font-bold text-ink px-0.5">Cash Given to Office</h2>
+          <h2 className="text-sm font-bold text-ink px-0.5">Cash You Gave Office</h2>
           <div className="space-y-2">
             {allHandovers.slice(0, 8).map((h) => {
               const state =
@@ -141,7 +141,7 @@ export default function DriverCashPage() {
               const badge = {
                 uploading: { text: 'Waiting', cls: 'text-warning bg-warning/10' },
                 rejected: { text: 'Problem', cls: 'text-danger bg-danger/10' },
-                submitted: { text: 'Waiting office', cls: 'text-navy bg-navy/10 dark:text-gold' },
+                submitted: { text: 'Waiting for office', cls: 'text-navy bg-navy/10 dark:text-gold' },
                 confirmed: { text: 'Confirmed', cls: 'text-success bg-success/10' },
                 disputed: { text: 'Disputed', cls: 'text-danger bg-danger/10' },
               }[state];

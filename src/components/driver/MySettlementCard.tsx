@@ -80,7 +80,7 @@ export function MySettlementCard() {
                   </span>
                 )}
               </div>
-              <SettlementBreakdown s={s} />
+              <SettlementBreakdown s={s} who="driver" />
               <p className="text-sm font-bold text-center pt-1 text-ink">
                 {balanceWords(s.status === 'closed' ? (s.carried_forward ?? 0) : s.closing_balance, 'driver')}
               </p>
