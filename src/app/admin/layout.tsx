@@ -168,7 +168,7 @@ export default function AdminLayout({
       <div className="flex min-h-screen lg:h-screen lg:overflow-hidden flex-col lg:flex-row bg-canvas dark:bg-slate-950 text-ink dark:text-slate-50 print:block print:h-auto print:overflow-visible print:bg-white print:text-black">
         {/* Sidebar for Desktop */}
         <aside
-          className={`hidden lg:flex lg:h-full print:!hidden flex-col border-r border-line bg-surface dark:bg-slate-950 dark:border-slate-800 shrink-0 ${
+          className={`hidden lg:flex lg:h-full print:!hidden flex-col border-r border-line bg-surface dark:bg-slate-950 dark:border-slate-800 shrink-0 transition-[width] duration-200 ease-out ${
             collapsed ? 'w-[72px]' : 'w-64'
           }`}
         >

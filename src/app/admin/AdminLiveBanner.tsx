@@ -25,7 +25,7 @@ export function AdminLiveBanner({ onRefresh }: Props) {
   if (!hasNewData) return null;
 
   return (
-    <div className="flex items-center justify-between gap-3 bg-surface dark:bg-slate-900 border border-navy/30 dark:border-slate-700 rounded-xl px-4 py-3 text-sm shadow-xs">
+    <div className="animate-slide-down flex items-center justify-between gap-3 bg-surface dark:bg-slate-900 border border-navy/30 dark:border-slate-700 rounded-xl px-4 py-3 text-sm shadow-xs">
       <div className="flex items-center gap-2 text-navy dark:text-slate-100 font-medium">
         <RefreshCw className="h-5 w-5 text-navy dark:text-gold" strokeWidth={1.75} />
         New driver data synced — click to refresh totals
@@ -59,7 +59,10 @@ export function AdminComplianceCard() {
   const shownAlerts = complianceAlerts.slice(0, 6);
 
   return (
-    <Card className="border-line bg-surface dark:bg-slate-900 dark:border-slate-800">
+    <Card
+      style={{ animationDelay: '260ms' }}
+      className="animate-enter-up border-line bg-surface dark:bg-slate-900 dark:border-slate-800"
+    >
       <CardHeader className="flex flex-row items-center justify-between gap-3 pb-3 border-b border-line dark:border-slate-800">
         <div className="flex items-center gap-3">
           <div
@@ -112,7 +115,7 @@ export function AdminComplianceCard() {
             <Link
               key={alert.id}
               href={alert.href}
-              className="flex items-center justify-between gap-4 px-6 py-3.5 hover:bg-slate-50 dark:hover:bg-slate-800/50"
+              className="group flex items-center justify-between gap-4 px-6 py-3.5 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50"
             >
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 flex-wrap">
@@ -140,7 +143,7 @@ export function AdminComplianceCard() {
                 >
                   {isDanger ? 'Danger' : 'Reminder'}
                 </span>
-                <ArrowRight className="h-4 w-4 text-slate-400" strokeWidth={1.75} />
+                <ArrowRight className="h-4 w-4 text-slate-400 transition-transform duration-150 group-hover:translate-x-1 group-hover:text-navy dark:group-hover:text-gold" strokeWidth={1.75} />
               </div>
             </Link>
           );

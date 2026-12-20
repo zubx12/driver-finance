@@ -181,7 +181,7 @@ export function AdminNotificationBell() {
         <div
           role="dialog"
           aria-label="Activity notifications"
-          className="absolute right-0 mt-2 w-[360px] sm:w-[440px] max-w-[calc(100vw-1.5rem)] rounded-xl border border-line bg-surface shadow-xl dark:border-slate-800 dark:bg-slate-950 z-50 overflow-hidden"
+          className="animate-in fade-in-0 zoom-in-95 duration-150 origin-top-right absolute right-0 mt-2 w-[360px] sm:w-[440px] max-w-[calc(100vw-1.5rem)] rounded-xl border border-line bg-surface shadow-xl dark:border-slate-800 dark:bg-slate-950 z-50 overflow-hidden"
         >
           {/* Header */}
           <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-line dark:border-slate-800 bg-canvas dark:bg-slate-900">
