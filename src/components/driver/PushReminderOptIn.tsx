@@ -18,6 +18,57 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
 
 const subscribeNothing = () => () => {};
 
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error(message)), ms);
+    promise.then(
+      (val) => {
+        window.clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        window.clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+async function waitForActiveWorker(reg: ServiceWorkerRegistration): Promise<void> {
+  if (reg.active?.state === 'activated') return;
+  const target = reg.installing ?? reg.waiting ?? reg.active;
+  if (!target) {
+    throw new Error('Notification service could not start on this device.');
+  }
+  if (target.state === 'activated') return;
+
+  await withTimeout(
+    new Promise<void>((resolve, reject) => {
+      const onChange = () => {
+        if (target.state === 'activated') {
+          target.removeEventListener('statechange', onChange);
+          resolve();
+        } else if (target.state === 'redundant') {
+          target.removeEventListener('statechange', onChange);
+          reject(new Error('Notification service failed to activate.'));
+        }
+      };
+      target.addEventListener('statechange', onChange);
+    }),
+    10_000,
+    'Notification setup timed out. Please refresh and try again.'
+  );
+}
+
+const SW_SCOPE = '/driver';
+
+async function getPushRegistration(): Promise<ServiceWorkerRegistration | undefined> {
+  return (
+    (await navigator.serviceWorker.getRegistration(SW_SCOPE)) ??
+    (await navigator.serviceWorker.getRegistration('/driver/'))
+  );
+}
+
 function getPushSupportSnapshot(): boolean {
   if (typeof window === 'undefined') return false;
   return (
@@ -41,8 +92,7 @@ export function PushReminderOptIn({ variant = 'profile' }: { variant?: 'home' | 
     let active = true;
     const perm = Notification.permission;
 
-    navigator.serviceWorker
-      .getRegistration('/driver/')
+    getPushRegistration()
       .then((reg) => reg?.pushManager.getSubscription())
       .then((sub) => {
         if (!active) return;
@@ -72,7 +122,11 @@ export function PushReminderOptIn({ variant = 'profile' }: { variant?: 'home' | 
 
     setBusy(true);
     try {
-      const result = await Notification.requestPermission();
+      const result = await withTimeout(
+        Notification.requestPermission(),
+        15_000,
+        'Permission prompt timed out. Tap the lock/bell icon in your browser bar to allow notifications.'
+      );
       setPermission(result);
       if (result !== 'granted') {
         toast.error(
@@ -82,32 +136,46 @@ export function PushReminderOptIn({ variant = 'profile' }: { variant?: 'home' | 
         return;
       }
 
-      const reg = await navigator.serviceWorker.register('/push-sw.js', { scope: '/driver/' });
-      await navigator.serviceWorker.ready;
+      const reg = await withTimeout(
+        navigator.serviceWorker.register('/push-sw.js', { scope: SW_SCOPE }),
+        10_000,
+        'Could not register notification worker.'
+      );
+      await waitForActiveWorker(reg);
+
       const existing = await reg.pushManager.getSubscription();
       const sub =
         existing ??
-        (await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(vapidKey),
-        }));
+        (await withTimeout(
+          reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(vapidKey),
+          }),
+          12_000,
+          'Push service did not respond. Check internet connection and try again.'
+        ));
 
       const res = await fetch('/api/driver/push-subscription', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(sub.toJSON()),
       });
-      if (!res.ok) throw new Error('Could not save reminder subscription.');
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { message?: string };
+        throw new Error(body.message || 'Could not save reminder subscription.');
+      }
 
       setSubscribed(true);
       toast.success(
         'Phone Reminders Enabled',
         'You will get a reminder on your phone if rides are missing.'
       );
-    } catch {
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
       toast.error(
         'Could Not Enable Reminders',
-        'Please make sure you are connected to the internet and try again.'
+        msg || 'Make sure you are connected to the internet and try again.'
       );
     } finally {
       setBusy(false);
@@ -118,11 +186,12 @@ export function PushReminderOptIn({ variant = 'profile' }: { variant?: 'home' | 
     if (busy) return;
     setBusy(true);
     try {
-      const reg = await navigator.serviceWorker.getRegistration('/driver/');
+      const reg = await getPushRegistration();
       const sub = await reg?.pushManager.getSubscription();
       if (sub) {
         await fetch('/api/driver/push-subscription', {
           method: 'DELETE',
+          credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ endpoint: sub.endpoint }),
         }).catch(() => {});

@@ -1,4 +1,12 @@
-// Standalone Service Worker for Driver Web Push Notifications (registered at /driver/ scope)
+// Standalone Service Worker for Driver Web Push Notifications (registered at /driver scope)
+self.addEventListener('install', () => {
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
 self.addEventListener('push', (event) => {
   let payload = {
     title: 'Driver Finance Reminder',
