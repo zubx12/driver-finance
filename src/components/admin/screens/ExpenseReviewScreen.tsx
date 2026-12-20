@@ -199,7 +199,7 @@ export default function ExpenseReviewPage({
   };
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto">
+    <div className="space-y-5 max-w-7xl mx-auto">
       <header>
         <h1 className="text-3xl font-bold tracking-tight">Expense Review</h1>
         <p className="text-zinc-500 dark:text-zinc-400">

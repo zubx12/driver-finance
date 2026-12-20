@@ -126,7 +126,7 @@ export function OverviewClient({
     : '';
 
   return (
-    <div className="space-y-8 max-w-7xl mx-auto">
+    <div className="space-y-6 max-w-7xl mx-auto">
       <header>
         <h1 className="text-3xl font-bold tracking-tight">Overview</h1>
         <p className="text-zinc-500 dark:text-zinc-400">

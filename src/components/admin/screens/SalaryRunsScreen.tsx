@@ -200,7 +200,7 @@ export default function AdminSalaryPage() {
   const failedRuns = runResults?.filter(r => r.status === 'error') ?? [];
 
   return (
-    <div className="space-y-8 max-w-7xl mx-auto">
+    <div className="space-y-5 max-w-7xl mx-auto">
       <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Salary & Payout Runs</h1>

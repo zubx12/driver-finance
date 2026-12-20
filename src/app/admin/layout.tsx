@@ -252,7 +252,7 @@ export default function AdminLayout({
             </div>
           </header>
 
-          <main className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8 print:p-0 print:overflow-visible">
+          <main className="flex-1 overflow-y-auto p-4 md:p-5 lg:px-6 lg:py-4 print:p-0 print:overflow-visible">
             {children}
           </main>
         </div>

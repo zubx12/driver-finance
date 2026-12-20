@@ -383,7 +383,7 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
   };
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto">
+    <div className="space-y-5 max-w-7xl mx-auto">
       <div className="space-y-4 print:hidden">
         <header>
           <h1 className="text-3xl font-bold tracking-tight">Monthly Reports</h1>
@@ -394,19 +394,22 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
 
         <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-surface dark:bg-zinc-900 p-4 space-y-4">
           <div className="flex flex-wrap items-end gap-3">
-            <div className="flex rounded-lg border border-zinc-300 dark:border-zinc-700 overflow-hidden h-9">
-              {(['vehicle', 'driver'] as Kind[]).map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => switchKind(k)}
-                  className={`px-3 text-sm font-medium cursor-pointer ${
-                    kind === k ? 'bg-navy text-white' : 'text-zinc-600 dark:text-zinc-300'
-                  }`}
-                >
-                  {k === 'vehicle' ? 'Vehicle report' : 'Driver statement'}
-                </button>
-              ))}
+            <div className="flex flex-col gap-1">
+              <span className="text-xs font-semibold text-zinc-500">Report</span>
+              <div className="flex rounded-lg border border-zinc-300 dark:border-zinc-700 overflow-hidden h-9">
+                {(['vehicle', 'driver'] as Kind[]).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => switchKind(k)}
+                    className={`px-3 text-sm font-medium cursor-pointer ${
+                      kind === k ? 'bg-navy text-white' : 'text-zinc-600 dark:text-zinc-300'
+                    }`}
+                  >
+                    {k === 'vehicle' ? 'Vehicle report' : 'Driver statement'}
+                  </button>
+                ))}
+              </div>
             </div>
             <label className="text-xs font-semibold text-zinc-500 flex flex-col gap-1">
               <span>{kind === 'vehicle' ? 'Vehicle' : 'Driver'}</span>

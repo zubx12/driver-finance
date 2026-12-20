@@ -107,7 +107,7 @@ export default function AdminDriverSettlementsPage() {
   const owedToDrivers = open.filter(r => r.closing_balance < 0).reduce((t, r) => t - r.closing_balance, 0);
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto">
+    <div className="space-y-5 max-w-7xl mx-auto">
       <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Driver Settlements</h1>

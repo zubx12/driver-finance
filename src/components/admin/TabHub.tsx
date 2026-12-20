@@ -28,12 +28,12 @@ export function TabHub({ tabs, label }: { tabs: HubTab[]; label: string }) {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <nav aria-label={label} className="max-w-7xl mx-auto print:hidden">
-        <div className="flex gap-1 overflow-x-auto border-b border-zinc-200 dark:border-zinc-800">
+        <div className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-zinc-200 dark:border-zinc-800">
           {tabs.map(t => (
             <button key={t.key} onClick={() => select(t.key)} aria-current={t.key === active.key ? 'page' : undefined}
-              className={`whitespace-nowrap px-4 py-2.5 text-sm font-semibold border-b-2 -mb-px ${
+              className={`whitespace-nowrap px-4 py-2 text-sm font-semibold border-b-2 transition-colors cursor-pointer ${
                 t.key === active.key
                   ? 'border-gold text-navy dark:text-gold'
                   : 'border-transparent text-slate-500 hover:text-navy dark:hover:text-slate-200'

@@ -154,7 +154,7 @@ export function AuditClient({
   };
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto">
+    <div className="space-y-5 max-w-7xl mx-auto">
       <header className="flex items-start gap-3">
         <div className="bg-emerald-100 dark:bg-emerald-900/30 p-2 rounded-lg mt-1">
           <ShieldCheck className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
