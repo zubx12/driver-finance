@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -29,6 +29,7 @@ import { retryEntry, discardEntry } from '@/lib/data/syncQueue';
 import { runSync } from '@/lib/sync/sync-engine';
 import { useMyExpenses, useMyRides } from '@/lib/db/use-my-entries';
 import { formatSar } from '@/lib/format';
+import { useDriver } from '@/contexts/DriverContext';
 import { addDays, riyadhToday } from '@/lib/dates';
 import { useToast } from '@/components/ui/ToastProvider';
 import { friendlyDriverError } from '@/lib/driver/friendlyError';
@@ -110,6 +111,7 @@ function SyncIssueActions({
 
 function DriverHistoryContent() {
   const toast = useToast();
+  const { driverId } = useDriver();
   const searchParams = useSearchParams();
   const tabParam = searchParams.get('tab');
   const initialType: TypeFilter =
@@ -182,6 +184,65 @@ function DriverHistoryContent() {
   };
 
   const monthStart = `${todayStr.slice(0, 7)}-01`;
+
+  // Refresh synced entries from the server so office corrections appear cleanly on the driver's phone.
+  useEffect(() => {
+    if (!driverId || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+    let active = true;
+    const supabase = createClient();
+
+    Promise.all([
+      supabase
+        .from('rides')
+        .select('id, date, amount, payment_method, payment_status, route, notes, voucher_reference, original_amount, admin_edited_at, admin_edit_reason')
+        .eq('driver_id', driverId)
+        .gte('date', monthStart),
+      supabase
+        .from('expenses')
+        .select('id, date, amount, category, description, original_amount, admin_edited_at, admin_edit_reason')
+        .eq('driver_id', driverId)
+        .gte('date', monthStart),
+    ])
+      .then(async ([ridesRes, expRes]) => {
+        if (!active) return;
+        for (const sr of ridesRes.data ?? []) {
+          const local = (await db.rides.get(sr.id)) ?? (await db.rides.get(`srv-${sr.id}`));
+          if (local && local.syncStatus === 'synced') {
+            await db.rides.update(local.id, {
+              date: sr.date,
+              amount: Number(sr.amount),
+              revenueType: sr.payment_method === 'Cash' ? 'CASH' : 'VOUCHER',
+              paymentStatus: sr.payment_status as LocalRide['paymentStatus'],
+              route: sr.route ?? undefined,
+              notes: sr.notes ?? undefined,
+              voucherReference: sr.voucher_reference ?? undefined,
+              originalAmount: sr.original_amount != null ? Number(sr.original_amount) : undefined,
+              adminEditedAt: sr.admin_edited_at ?? undefined,
+              adminEditReason: sr.admin_edit_reason ?? undefined,
+            });
+          }
+        }
+        for (const se of expRes.data ?? []) {
+          const local = (await db.expenses.get(se.id)) ?? (await db.expenses.get(`srv-${se.id}`));
+          if (local && local.syncStatus === 'synced') {
+            await db.expenses.update(local.id, {
+              date: se.date,
+              amount: Number(se.amount),
+              category: se.category,
+              description: se.description ?? undefined,
+              originalAmount: se.original_amount != null ? Number(se.original_amount) : undefined,
+              adminEditedAt: se.admin_edited_at ?? undefined,
+              adminEditReason: se.admin_edit_reason ?? undefined,
+            });
+          }
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [driverId, monthStart]);
   const runningMonthLabel = new Date(`${monthStart}T12:00:00Z`).toLocaleDateString('en-US', {
     month: 'long',
     year: 'numeric',
@@ -616,6 +677,17 @@ function DriverHistoryContent() {
                                 <p className="text-xs text-ink-soft truncate">
                                   {detailParts.join(' · ')}
                                 </p>
+                                {ride.adminEditedAt && (
+                                  <span
+                                    className="mt-1 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold bg-blue-100 text-blue-800 dark:bg-blue-950/50 dark:text-blue-300"
+                                    title={ride.adminEditReason ?? undefined}
+                                  >
+                                    Adjusted by Office
+                                    {ride.originalAmount != null && Number(ride.originalAmount) !== Number(ride.amount)
+                                      ? ` · Was ${formatSar(ride.originalAmount)}`
+                                      : ''}
+                                  </span>
+                                )}
                               </div>
                             </div>
 
@@ -737,6 +809,17 @@ function DriverHistoryContent() {
                               <p className="text-xs text-ink-soft truncate">
                                 {subParts.join(' · ')}
                               </p>
+                              {exp.adminEditedAt && (
+                                <span
+                                  className="mt-1 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold bg-blue-100 text-blue-800 dark:bg-blue-950/50 dark:text-blue-300"
+                                  title={exp.adminEditReason ?? undefined}
+                                >
+                                  Adjusted by Office
+                                  {exp.originalAmount != null && Number(exp.originalAmount) !== Number(exp.amount)
+                                    ? ` · Was ${formatSar(exp.originalAmount)}`
+                                    : ''}
+                                </span>
+                              )}
                             </div>
                           </div>
 

@@ -687,6 +687,7 @@ export function DriverDetailClient({
               error={rangeError}
               printConfig={activePrintConfig}
               onOpenReceipt={openReceipt}
+              onUpdated={refreshFinance}
             />
 
           {outstandingRides.length > 0 && (

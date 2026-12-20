@@ -549,6 +549,7 @@ export function VehicleDetailClient({
               end={range.end}
               printConfig={activePrintConfig}
               onOpenReceipt={openReceipt}
+              onUpdated={() => setReloadTick((k) => k + 1)}
               emptyTitle="No rides or expenses for this vehicle in the selected date range"
             />
               <LedgerPrintFooter showSignatureBlock={Boolean(activePrintConfig?.showSignatureBlock)} />

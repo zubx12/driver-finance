@@ -4,6 +4,35 @@ import { formatSignedAmount } from '@/lib/format';
 export const money = (n: number | null | undefined) =>
   n == null ? '–' : formatSignedAmount(n);
 
+export function EditedByAdminTag({
+  editedAt,
+  originalAmount,
+  currentAmount,
+  reason,
+  label = 'Edited by Admin',
+}: {
+  editedAt?: string | null;
+  originalAmount?: number | null;
+  currentAmount?: number | null;
+  reason?: string | null;
+  label?: string;
+}) {
+  if (!editedAt) return null;
+  const changed =
+    originalAmount != null &&
+    currentAmount != null &&
+    Number(originalAmount) !== Number(currentAmount);
+  return (
+    <span
+      className="mt-0.5 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold bg-blue-100 text-blue-800 dark:bg-blue-950/50 dark:text-blue-300 [print-color-adjust:exact]"
+      title={reason ?? undefined}
+    >
+      {label}
+      {changed ? ` · was ${money(originalAmount)}` : ''}
+    </span>
+  );
+}
+
 export type ReportAccent = 'navy' | 'emerald' | 'amber' | 'rose';
 
 const ACCENT_BAR: Record<ReportAccent, string> = {

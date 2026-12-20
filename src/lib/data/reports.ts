@@ -22,6 +22,7 @@ export interface VehicleMonthReport {
     ride_id: string; date: string; created_at: string | null; driver: string | null;
     payment_method: string; payment_status: string; payer: string | null; reference: string | null;
     route: string | null; notes: string | null; amount: Num;
+    original_amount?: Num | null; admin_edited_at?: string | null; admin_edit_reason?: string | null;
     collected_by: string | null; collected_by_role: string | null; collected_at: string | null;
   }[];
   revenue_totals: {
@@ -30,12 +31,15 @@ export interface VehicleMonthReport {
   };
   vouchers: {
     ride_id: string; date: string; driver: string | null; payer: string | null; reference: string | null;
-    amount: Num; status: string; collected_by: string | null; collected_by_role: string | null; collected_at: string | null;
+    amount: Num; status: string;
+    original_amount?: Num | null; admin_edited_at?: string | null; admin_edit_reason?: string | null;
+    collected_by: string | null; collected_by_role: string | null; collected_at: string | null;
   }[];
   expenses: {
     id: string; date: string; created_at?: string | null; kind: 'vehicle' | 'charged'; category: string; description: string | null;
     amount: Num; paid_by: 'driver' | 'company' | 'office'; payment_method: string;
     allocation?: string | null; review_status?: string | null; driver: string | null; receipt: string | null;
+    original_amount?: Num | null; admin_edited_at?: string | null; admin_edit_reason?: string | null;
   }[];
   adjustments: { amount: Num; reason: string; source_type: string | null; created_at: string }[];
   payout: null | {
@@ -58,15 +62,20 @@ export interface DriverStatement {
   /** Employment periods touching the month (joined, last working day, left). */
   employment?: { joined_on: string; last_working_day: string | null; left_on: string | null; leave_reason: string | null }[];
   assignments: { vehicle: string; from: string; to: string | null }[];
-  cash_rides: { id?: string; date: string; created_at?: string | null; vehicle: string | null; route?: string | null; notes?: string | null; amount: Num }[];
+  cash_rides: {
+    id?: string; date: string; created_at?: string | null; vehicle: string | null; route?: string | null; notes?: string | null; amount: Num;
+    original_amount?: Num | null; admin_edited_at?: string | null; admin_edit_reason?: string | null;
+  }[];
   vouchers_collected: {
     id?: string; ride_date: string; collected_on: string; vehicle: string | null; payer: string | null;
     reference: string | null; route?: string | null; notes?: string | null; amount: Num;
+    original_amount?: Num | null; admin_edited_at?: string | null; admin_edit_reason?: string | null;
   }[];
   expenses_paid: {
     id?: string; date: string; created_at?: string | null; vehicle: string | null; category: string; description: string | null;
     allocation?: string | null; payment_method?: string | null; receipt?: string | null; amount: Num;
     from: 'cash in hand' | 'own money';
+    original_amount?: Num | null; admin_edited_at?: string | null; admin_edit_reason?: string | null;
   }[];
   handovers: {
     date: string; amount: Num; status: 'submitted' | 'confirmed' | 'disputed'; method: string;

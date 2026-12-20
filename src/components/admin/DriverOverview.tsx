@@ -21,6 +21,7 @@ export function DriverOverview({
   error,
   printConfig,
   onOpenReceipt,
+  onUpdated,
 }: {
   range: DateRange;
   records: DriverRangeRecords | null;
@@ -28,6 +29,7 @@ export function DriverOverview({
   error: string | null;
   printConfig?: LedgerPrintConfig | null;
   onOpenReceipt?: (path: string) => void;
+  onUpdated?: () => void;
 }) {
   if (error) {
     return (
@@ -138,6 +140,7 @@ export function DriverOverview({
         end={range.end}
         printConfig={printConfig}
         onOpenReceipt={onOpenReceipt}
+        onUpdated={onUpdated}
         emptyTitle="No rides or expenses for this driver in the selected date range"
       />
     </div>

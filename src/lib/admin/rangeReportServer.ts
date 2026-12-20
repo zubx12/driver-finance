@@ -214,7 +214,7 @@ export async function fetchVehicleCustomRangeReport(
     admin
       .from('rides')
       .select(
-        'id, ride_date, created_at, payment_method, payment_status, payer_name, reference, route, notes, amount, collected_by_name, collected_by_role, collected_at, drivers(name), payers(name)'
+        'id, ride_date, created_at, payment_method, payment_status, payer_name, reference, route, notes, amount, original_amount, admin_edited_at, admin_edit_reason, collected_by_name, collected_by_role, collected_at, drivers(name), payers(name)'
       )
       .eq('vehicle_id', vehicleId)
       .gte('ride_date', from)
@@ -224,7 +224,7 @@ export async function fetchVehicleCustomRangeReport(
     admin
       .from('expenses')
       .select(
-        'id, expense_date, created_at, allocation, category, description, amount, paid_by, payment_method, review_status, receipt_image_url, vehicle_id, charged_vehicle_id, drivers(name)'
+        'id, expense_date, created_at, allocation, category, description, amount, original_amount, admin_edited_at, admin_edit_reason, paid_by, payment_method, review_status, receipt_image_url, vehicle_id, charged_vehicle_id, drivers(name)'
       )
       .gte('expense_date', from)
       .lte('expense_date', to)
@@ -258,6 +258,9 @@ export async function fetchVehicleCustomRangeReport(
     route: string | null;
     notes: string | null;
     amount: number;
+    original_amount: number | null;
+    admin_edited_at: string | null;
+    admin_edit_reason: string | null;
     collected_by_name: string | null;
     collected_by_role: string | null;
     collected_at: string | null;
@@ -277,6 +280,9 @@ export async function fetchVehicleCustomRangeReport(
     route: r.route,
     notes: r.notes,
     amount: Number(r.amount),
+    original_amount: r.original_amount != null ? Number(r.original_amount) : null,
+    admin_edited_at: r.admin_edited_at,
+    admin_edit_reason: r.admin_edit_reason,
     collected_by: r.collected_by_name,
     collected_by_role: r.collected_by_role,
     collected_at: r.collected_at,
@@ -328,6 +334,9 @@ export async function fetchVehicleCustomRangeReport(
     category: string;
     description: string | null;
     amount: number;
+    original_amount: number | null;
+    admin_edited_at: string | null;
+    admin_edit_reason: string | null;
     paid_by: 'driver' | 'company' | 'office';
     payment_method: string;
     review_status: string | null;
@@ -343,6 +352,9 @@ export async function fetchVehicleCustomRangeReport(
     category: e.category,
     description: e.description,
     amount: Number(e.amount),
+    original_amount: e.original_amount != null ? Number(e.original_amount) : null,
+    admin_edited_at: e.admin_edited_at,
+    admin_edit_reason: e.admin_edit_reason,
     paid_by: e.paid_by,
     payment_method: e.payment_method,
     allocation: e.allocation,
@@ -413,6 +425,9 @@ export async function fetchVehicleCustomRangeReport(
         collected_by: r.collected_by,
         collected_by_role: r.collected_by_role,
         collected_at: r.collected_at,
+        original_amount: r.original_amount,
+        admin_edited_at: r.admin_edited_at,
+        admin_edit_reason: r.admin_edit_reason,
       })),
     expenses,
     adjustments,
@@ -476,7 +491,9 @@ export async function fetchDriverCustomRangeStatement(
         .order('assigned_from'),
       admin
         .from('rides')
-        .select('id, ride_date, created_at, route, notes, amount, vehicles(plate_number)')
+        .select(
+          'id, ride_date, created_at, route, notes, amount, original_amount, admin_edited_at, admin_edit_reason, vehicles(plate_number)'
+        )
         .eq('driver_id', driverId)
         .eq('payment_method', 'Cash')
         .neq('payment_status', 'Cancelled')
@@ -487,7 +504,7 @@ export async function fetchDriverCustomRangeStatement(
       admin
         .from('rides')
         .select(
-          'id, ride_date, collected_at, payer_name, reference, route, notes, amount, vehicles(plate_number), payers(name)'
+          'id, ride_date, collected_at, payer_name, reference, route, notes, amount, original_amount, admin_edited_at, admin_edit_reason, vehicles(plate_number), payers(name)'
         )
         .eq('driver_id', driverId)
         .eq('payment_method', 'Voucher')
@@ -499,7 +516,7 @@ export async function fetchDriverCustomRangeStatement(
       admin
         .from('expenses')
         .select(
-          'id, expense_date, created_at, category, description, allocation, payment_method, receipt_image_url, amount, vehicles(plate_number)'
+          'id, expense_date, created_at, category, description, allocation, payment_method, receipt_image_url, amount, original_amount, admin_edited_at, admin_edit_reason, vehicles(plate_number)'
         )
         .eq('driver_id', driverId)
         .eq('paid_by', 'driver')
@@ -544,6 +561,9 @@ export async function fetchDriverCustomRangeStatement(
     route: (r.route as string | null) ?? null,
     notes: (r.notes as string | null) ?? null,
     amount: Number(r.amount),
+    original_amount: r.original_amount != null ? Number(r.original_amount) : null,
+    admin_edited_at: (r.admin_edited_at as string | null) ?? null,
+    admin_edit_reason: (r.admin_edit_reason as string | null) ?? null,
   }));
 
   const vouchersCollected = (voucherRes.data ?? []).map((r) => ({
@@ -558,6 +578,9 @@ export async function fetchDriverCustomRangeStatement(
     route: (r.route as string | null) ?? null,
     notes: (r.notes as string | null) ?? null,
     amount: Number(r.amount),
+    original_amount: r.original_amount != null ? Number(r.original_amount) : null,
+    admin_edited_at: (r.admin_edited_at as string | null) ?? null,
+    admin_edit_reason: (r.admin_edit_reason as string | null) ?? null,
   }));
 
   const expensesPaid = (expRes.data ?? []).map((e) => ({
@@ -571,6 +594,9 @@ export async function fetchDriverCustomRangeStatement(
     payment_method: (e.payment_method as string | null) ?? null,
     receipt: (e.receipt_image_url as string | null) ?? null,
     amount: Number(e.amount),
+    original_amount: e.original_amount != null ? Number(e.original_amount) : null,
+    admin_edited_at: (e.admin_edited_at as string | null) ?? null,
+    admin_edit_reason: (e.admin_edit_reason as string | null) ?? null,
     from: (e.payment_method === 'Cash' ? 'cash in hand' : 'own money') as
       | 'cash in hand'
       | 'own money',

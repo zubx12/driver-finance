@@ -14,6 +14,9 @@ export interface RangeRide {
   reference?: string | null;
   route?: string | null;
   notes?: string | null;
+  original_amount?: number | null;
+  admin_edited_at?: string | null;
+  admin_edit_reason?: string | null;
 }
 
 export interface RangeExpense {
@@ -28,6 +31,9 @@ export interface RangeExpense {
   driver_name?: string | null;
   description?: string | null;
   receipt_image_url?: string | null;
+  original_amount?: number | null;
+  admin_edited_at?: string | null;
+  admin_edit_reason?: string | null;
 }
 
 export interface DriverRangeSummary {
@@ -122,6 +128,9 @@ export interface DailyLedgerRow {
   driverName?: string | null;
   driverCode?: string | null;
   receiptImageUrl?: string | null;
+  originalAmount?: number | null;
+  adminEditedAt?: string | null;
+  adminEditReason?: string | null;
 }
 
 export interface BuildDailyLedgerOptions {
@@ -381,6 +390,9 @@ export function buildDailyLedger(
       payerName: r.payer_name ?? null,
       driverName: r.driver_name ?? null,
       driverCode: r.driver_code ?? null,
+      originalAmount: r.original_amount ?? null,
+      adminEditedAt: r.admin_edited_at ?? null,
+      adminEditReason: r.admin_edit_reason ?? null,
     });
   }
 
@@ -419,6 +431,9 @@ export function buildDailyLedger(
       remarks,
       driverName: e.driver_name ?? null,
       receiptImageUrl: e.receipt_image_url ?? null,
+      originalAmount: e.original_amount ?? null,
+      adminEditedAt: e.admin_edited_at ?? null,
+      adminEditReason: e.admin_edit_reason ?? null,
     });
   }
 
@@ -460,6 +475,9 @@ export function buildDailyLedger(
       driverName: entry.driverName,
       driverCode: entry.driverCode,
       receiptImageUrl: entry.receiptImageUrl,
+      originalAmount: entry.originalAmount,
+      adminEditedAt: entry.adminEditedAt,
+      adminEditReason: entry.adminEditReason,
     };
   });
 

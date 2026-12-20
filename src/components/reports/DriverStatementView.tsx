@@ -5,7 +5,13 @@ import { monthLabel } from '@/lib/data/settlements';
 import { SettlementBreakdown, balanceWords } from '@/components/SettlementBreakdown';
 import type { EntryDetailData } from '@/components/admin/EntryDetailModal';
 import { formatSar } from '@/lib/format';
-import { ReportSection, ReportSignatureFooter, ReportTable, money } from './ReportTable';
+import {
+  EditedByAdminTag,
+  ReportSection,
+  ReportSignatureFooter,
+  ReportTable,
+  money,
+} from './ReportTable';
 
 const HANDOVER_STATUS = {
   submitted: 'Waiting for the office',
@@ -255,6 +261,13 @@ export function DriverStatementView({
                     {r.notes && (
                       <span className="block text-zinc-500 print:text-zinc-700">{r.notes}</span>
                     )}
+                    <EditedByAdminTag
+                      editedAt={r.admin_edited_at}
+                      originalAmount={r.original_amount}
+                      currentAmount={r.amount}
+                      reason={r.admin_edit_reason}
+                      label={who === 'driver' ? 'Adjusted by Office' : 'Edited by Admin'}
+                    />
                   </>
                 ),
               },
@@ -281,6 +294,9 @@ export function DriverStatementView({
                                 paymentStatus: 'Received',
                                 route: r.route ?? null,
                                 notes: r.notes ?? null,
+                                originalAmount: r.original_amount ?? null,
+                                adminEditedAt: r.admin_edited_at ?? null,
+                                adminEditReason: r.admin_edit_reason ?? null,
                               })
                             }
                           >
@@ -310,7 +326,21 @@ export function DriverStatementView({
             columns={[
               { label: 'Collected on', cell: (v) => v.collected_on },
               { label: 'Ride date', cell: (v) => v.ride_date },
-              { label: 'Payer', cell: (v) => v.payer ?? '' },
+              {
+                label: 'Payer',
+                cell: (v) => (
+                  <>
+                    <span>{v.payer ?? ''}</span>
+                    <EditedByAdminTag
+                      editedAt={v.admin_edited_at}
+                      originalAmount={v.original_amount}
+                      currentAmount={v.amount}
+                      reason={v.admin_edit_reason}
+                      label={who === 'driver' ? 'Adjusted by Office' : 'Edited by Admin'}
+                    />
+                  </>
+                ),
+              },
               { label: 'Route', cell: (v) => v.route ?? '—' },
               { label: 'Ref', cell: (v) => v.reference ?? '' },
               { label: 'Amount', num: true, cell: (v) => money(v.amount) },
@@ -337,6 +367,9 @@ export function DriverStatementView({
                                 reference: v.reference,
                                 route: v.route ?? null,
                                 notes: v.notes ?? null,
+                                originalAmount: v.original_amount ?? null,
+                                adminEditedAt: v.admin_edited_at ?? null,
+                                adminEditReason: v.admin_edit_reason ?? null,
                               })
                             }
                           >
@@ -381,6 +414,13 @@ export function DriverStatementView({
                     {e.description && (
                       <span className="block text-zinc-500 print:text-zinc-700">{e.description}</span>
                     )}
+                    <EditedByAdminTag
+                      editedAt={e.admin_edited_at}
+                      originalAmount={e.original_amount}
+                      currentAmount={e.amount}
+                      reason={e.admin_edit_reason}
+                      label={who === 'driver' ? 'Adjusted by Office' : 'Edited by Admin'}
+                    />
                   </>
                 ),
               },
@@ -412,6 +452,9 @@ export function DriverStatementView({
                                   paymentMethod: e.payment_method ?? e.from,
                                   paidBy: 'driver',
                                   receiptUrl: e.receipt ?? null,
+                                  originalAmount: e.original_amount ?? null,
+                                  adminEditedAt: e.admin_edited_at ?? null,
+                                  adminEditReason: e.admin_edit_reason ?? null,
                                 })
                               }
                             >

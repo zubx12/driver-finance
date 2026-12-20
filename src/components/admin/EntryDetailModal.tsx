@@ -2,10 +2,24 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { X, Car, Receipt, MapPin, History, Image as ImageIcon, Building2 } from 'lucide-react';
+import {
+  X,
+  Car,
+  Receipt,
+  MapPin,
+  History,
+  Image as ImageIcon,
+  Building2,
+  Pencil,
+  Check,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { riyadhToday } from '@/lib/dates';
 import { formatSar } from '@/lib/format';
 import { hasUploadedReceipt } from '@/lib/data/dailyLedger';
+import { invalidateRangeReportsCache } from '@/lib/data/rangeReports';
+import { useToast } from '@/components/ui/ToastProvider';
 
 export interface EntryDetailData {
   kind: 'ride' | 'expense';
@@ -31,6 +45,24 @@ export interface EntryDetailData {
   reviewStatus?: string | null;
   paidBy?: string | null;
   receiptUrl?: string | null;
+  originalAmount?: number | null;
+  adminEditedAt?: string | null;
+  adminEditReason?: string | null;
+}
+
+interface EditDraft {
+  key: string;
+  amount: string;
+  date: string;
+  paymentMethod: string;
+  payerName: string;
+  reference: string;
+  route: string;
+  notes: string;
+  category: string;
+  description: string;
+  paidBy: string;
+  reason: string;
 }
 
 const PAID_BY_LABEL: Record<string, string> = {
@@ -66,17 +98,23 @@ export function EntryDetailModal({
   lookup,
   onClose,
   onOpenReceipt,
+  onSaved,
 }: {
   entry?: EntryDetailData | null;
   lookup?: { type: 'ride' | 'expense'; id: string } | null;
   onClose: () => void;
   onOpenReceipt?: (path: string) => void;
+  onSaved?: () => void;
 }) {
+  const toast = useToast();
   const [fetched, setFetched] = useState<{
     key: string;
     data: EntryDetailData | null;
     error: string | null;
   } | null>(null);
+  const [draft, setDraft] = useState<EditDraft | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const lookupKey = lookup ? `${lookup.type}:${lookup.id}` : '';
 
@@ -112,18 +150,121 @@ export function EntryDetailModal({
 
   if (!entry && !lookup) return null;
 
+  const currentKey = activeEntry ? `${activeEntry.kind}:${activeEntry.id}` : '';
+  const isEditing = Boolean(draft && draft.key === currentKey);
   const isRide = (activeEntry?.kind ?? lookup?.type) === 'ride';
+
+  const handleClose = () => {
+    setDraft(null);
+    setSaveError(null);
+    onClose();
+  };
+
+  const startEditing = () => {
+    if (!activeEntry) return;
+    setSaveError(null);
+    setDraft({
+      key: `${activeEntry.kind}:${activeEntry.id}`,
+      amount: String(activeEntry.amount),
+      date: activeEntry.date,
+      paymentMethod:
+        activeEntry.paymentMethod || (activeEntry.kind === 'ride' ? 'Cash' : 'Cash'),
+      payerName: activeEntry.payerName ?? '',
+      reference: activeEntry.reference ?? '',
+      route: activeEntry.route ?? '',
+      notes: activeEntry.notes ?? '',
+      category: activeEntry.category ?? 'Fuel',
+      description: activeEntry.description ?? '',
+      paidBy: activeEntry.paidBy ?? 'driver',
+      reason: '',
+    });
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeEntry || !draft || saving) return;
+
+    const numAmt = Number(draft.amount);
+    if (!Number.isFinite(numAmt) || numAmt <= 0) {
+      setSaveError('Enter a valid amount greater than zero.');
+      return;
+    }
+    if (!draft.reason.trim()) {
+      setSaveError('Enter a reason for this correction (saved to audit log).');
+      return;
+    }
+
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const res = await fetch('/api/admin/edit-entry', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: activeEntry.kind,
+          id: activeEntry.id,
+          amount: numAmt,
+          date: draft.date,
+          reason: draft.reason.trim(),
+          paymentMethod: draft.paymentMethod,
+          payerName: draft.payerName.trim() || null,
+          reference: draft.reference.trim() || null,
+          route: draft.route.trim() || null,
+          notes: draft.notes.trim() || null,
+          category: draft.category.trim(),
+          description: draft.description.trim() || null,
+          paidBy: draft.paidBy,
+        }),
+      });
+      const body = (await res.json().catch(() => ({}))) as {
+        mode?: string;
+        delta?: number;
+        message?: string;
+      };
+      if (!res.ok) {
+        throw new Error(body.message ?? 'Could not save correction.');
+      }
+
+      invalidateRangeReportsCache();
+      setDraft(null);
+      if (body.mode === 'adjusted') {
+        toast.info(
+          'Closed Month Adjustment Posted',
+          `Month was settled/finalized — adjustment of ${formatSar(body.delta ?? 0)} was added to the current open month.`
+        );
+      } else {
+        toast.success(
+          `${activeEntry.kind === 'ride' ? 'Ride' : 'Expense'} Updated`,
+          `Saved ${formatSar(numAmt)} (logged as Edited by Admin).`
+        );
+      }
+      onSaved?.();
+      onClose();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not save correction.';
+      setSaveError(msg);
+      toast.error('Correction Failed', msg);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const draftAmountNum = draft ? Number(draft.amount) : 0;
+  const amountDelta =
+    activeEntry && draft && Number.isFinite(draftAmountNum)
+      ? Math.round((draftAmountNum - activeEntry.amount) * 100) / 100
+      : 0;
 
   return (
     <div
       className="fixed inset-0 z-[105] bg-black/55 flex items-center justify-center p-4 print:hidden"
-      onClick={onClose}
+      onClick={handleClose}
     >
       <div
-        className="w-full max-w-lg rounded-2xl bg-surface dark:bg-zinc-900 border border-line shadow-xl overflow-hidden"
+        className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl bg-surface dark:bg-zinc-900 border border-line shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-line bg-navy text-white">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-line bg-navy text-white sticky top-0 z-10">
           <div className="flex items-center gap-2.5">
             {isRide ? (
               <Car className="h-5 w-5 text-gold" strokeWidth={1.9} />
@@ -131,12 +272,16 @@ export function EntryDetailModal({
               <Receipt className="h-5 w-5 text-gold" strokeWidth={1.9} />
             )}
             <h2 className="text-base font-bold">
-              {isRide ? 'Ride Details' : 'Expense Details'}
+              {isEditing
+                ? `Edit ${isRide ? 'Ride' : 'Expense'}`
+                : isRide
+                  ? 'Ride Details'
+                  : 'Expense Details'}
             </h2>
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Close"
             className="rounded-lg p-1 text-white/80 hover:text-white hover:bg-white/10 cursor-pointer"
           >
@@ -149,8 +294,236 @@ export function EntryDetailModal({
             <div className="py-10 text-center text-ink-soft">Loading entry details…</div>
           ) : lookupError ? (
             <div className="py-6 text-center text-danger">{lookupError}</div>
+          ) : activeEntry && isEditing && draft ? (
+            <form onSubmit={handleSave} className="space-y-4">
+              <div className="rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Original: <strong className="tabular-nums">{formatSar(activeEntry.amount)}</strong>
+                  {' · '}
+                  {activeEntry.driverName ?? 'Driver'}
+                </span>
+                {amountDelta !== 0 && (
+                  <span
+                    className={`font-bold tabular-nums ${
+                      amountDelta > 0 ? 'text-emerald-700' : 'text-rose-700'
+                    }`}
+                  >
+                    {amountDelta > 0 ? `+${formatSar(amountDelta)}` : formatSar(amountDelta)}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-xs font-semibold text-ink-soft">Amount (SAR) *</span>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required
+                    value={draft.amount}
+                    onChange={(e) => setDraft({ ...draft, amount: e.target.value })}
+                    className="h-9 font-bold tabular-nums"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-semibold text-ink-soft">Date *</span>
+                  <Input
+                    type="date"
+                    max={riyadhToday()}
+                    required
+                    value={draft.date}
+                    onChange={(e) => setDraft({ ...draft, date: e.target.value })}
+                    className="h-9"
+                  />
+                </label>
+              </div>
+
+              {activeEntry.kind === 'ride' ? (
+                <>
+                  <div className="space-y-1">
+                    <span className="text-xs font-semibold text-ink-soft block">Payment Type</span>
+                    <div className="grid grid-cols-2 gap-2">
+                      {(['Cash', 'Voucher'] as const).map((pm) => (
+                        <button
+                          key={pm}
+                          type="button"
+                          onClick={() => setDraft({ ...draft, paymentMethod: pm })}
+                          className={`h-9 rounded-lg border text-xs font-semibold cursor-pointer ${
+                            draft.paymentMethod === pm
+                              ? 'bg-navy text-white border-navy'
+                              : 'border-line text-ink-soft'
+                          }`}
+                        >
+                          {pm === 'Voucher' ? 'V (Company Voucher)' : 'Cash'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {draft.paymentMethod === 'Voucher' && (
+                    <div className="grid grid-cols-2 gap-3">
+                      <label className="block space-y-1">
+                        <span className="text-xs font-semibold text-ink-soft">Company / Payer</span>
+                        <Input
+                          value={draft.payerName}
+                          onChange={(e) => setDraft({ ...draft, payerName: e.target.value })}
+                          placeholder="e.g. Meboob"
+                          className="h-9"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-xs font-semibold text-ink-soft">Voucher Ref</span>
+                        <Input
+                          value={draft.reference}
+                          onChange={(e) => setDraft({ ...draft, reference: e.target.value })}
+                          placeholder="Optional"
+                          className="h-9"
+                        />
+                      </label>
+                    </div>
+                  )}
+
+                  <label className="block space-y-1">
+                    <span className="text-xs font-semibold text-ink-soft">Route</span>
+                    <Input
+                      value={draft.route}
+                      onChange={(e) => setDraft({ ...draft, route: e.target.value })}
+                      placeholder="e.g. Makkah -> Madinah"
+                      className="h-9"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="text-xs font-semibold text-ink-soft">Ride Notes</span>
+                    <Input
+                      value={draft.notes}
+                      onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
+                      placeholder="Optional note"
+                      className="h-9"
+                    />
+                  </label>
+                </>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold text-ink-soft">Category *</span>
+                      <Input
+                        required
+                        value={draft.category}
+                        onChange={(e) => setDraft({ ...draft, category: e.target.value })}
+                        className="h-9"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold text-ink-soft">Paid By</span>
+                      <select
+                        value={draft.paidBy}
+                        onChange={(e) => setDraft({ ...draft, paidBy: e.target.value })}
+                        className="h-9 w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent px-2 text-sm"
+                      >
+                        <option value="driver">Driver</option>
+                        <option value="company">Company</option>
+                        <option value="office">Office</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="text-xs font-semibold text-ink-soft block">Method</span>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(['Cash', 'Card', 'Transfer'] as const).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setDraft({ ...draft, paymentMethod: m })}
+                          className={`h-9 rounded-lg border text-xs font-semibold cursor-pointer ${
+                            draft.paymentMethod === m
+                              ? 'bg-navy text-white border-navy'
+                              : 'border-line text-ink-soft'
+                          }`}
+                        >
+                          {m}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <label className="block space-y-1">
+                    <span className="text-xs font-semibold text-ink-soft">Description</span>
+                    <Input
+                      value={draft.description}
+                      onChange={(e) => setDraft({ ...draft, description: e.target.value })}
+                      placeholder="Optional details"
+                      className="h-9"
+                    />
+                  </label>
+                </>
+              )}
+
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold text-ink-soft">
+                  Reason for Correction * (shown in audit &amp; print)
+                </span>
+                <Input
+                  required
+                  value={draft.reason}
+                  onChange={(e) => setDraft({ ...draft, reason: e.target.value })}
+                  placeholder="e.g. Driver entered 500 instead of 400"
+                  className="h-9"
+                />
+              </label>
+
+              {saveError && (
+                <p role="alert" className="text-xs font-semibold text-danger">
+                  {saveError}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-line">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setDraft(null);
+                    setSaveError(null);
+                  }}
+                  disabled={saving}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={saving}
+                  className="bg-navy hover:bg-navy-deep text-white gap-1.5"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  {saving ? 'Saving…' : 'Save Correction'}
+                </Button>
+              </div>
+            </form>
           ) : activeEntry ? (
             <>
+              {activeEntry.adminEditedAt && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50/80 dark:border-amber-800 dark:bg-amber-950/30 px-3.5 py-2.5 text-xs space-y-0.5">
+                  <p className="font-bold text-amber-900 dark:text-amber-300">
+                    Edited by Admin
+                    {activeEntry.originalAmount != null &&
+                    activeEntry.originalAmount !== activeEntry.amount
+                      ? ` · Was ${formatSar(activeEntry.originalAmount)}`
+                      : ''}
+                  </p>
+                  {activeEntry.adminEditReason && (
+                    <p className="text-amber-800 dark:text-amber-400">
+                      Reason: {activeEntry.adminEditReason}
+                    </p>
+                  )}
+                </div>
+              )}
+
               <div className="flex items-start justify-between gap-4 pb-3 border-b border-line">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wider text-ink-soft">
@@ -282,7 +655,7 @@ export function EntryDetailModal({
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line">
                 <Link
                   href={`/admin/audit?record=${activeEntry.id}`}
-                  onClick={onClose}
+                  onClick={handleClose}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-navy dark:text-gold hover:underline"
                 >
                   <History className="h-3.5 w-3.5" />
@@ -301,7 +674,17 @@ export function EntryDetailModal({
                       Open Receipt
                     </Button>
                   )}
-                  <Button type="button" size="sm" onClick={onClose} className="h-8 text-xs bg-navy text-white">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="gap-1.5 h-8 text-xs border-navy/30 text-navy dark:text-gold"
+                    onClick={startEditing}
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    Edit
+                  </Button>
+                  <Button type="button" size="sm" onClick={handleClose} className="h-8 text-xs bg-navy text-white">
                     Close
                   </Button>
                 </div>

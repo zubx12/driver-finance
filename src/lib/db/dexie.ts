@@ -42,6 +42,9 @@ export interface LocalRide extends SyncFields {
   notes?: string;
   collectionMode?: 'undecided' | 'driver' | 'office';
   evidenceImageBase64?: string;
+  originalAmount?: number;
+  adminEditedAt?: string;
+  adminEditReason?: string;
   createdAt: number;
 }
 
@@ -57,6 +60,9 @@ export interface LocalExpense extends SyncFields {
   paymentSource: 'Cash' | 'Own Money' | 'Company Card' | 'Bank Transfer' | 'Other';
   description?: string; // Replaces remarks
   receiptImageBase64?: string; // Now optional conditionally
+  originalAmount?: number;
+  adminEditedAt?: string;
+  adminEditReason?: string;
   createdAt: number;
 }
 

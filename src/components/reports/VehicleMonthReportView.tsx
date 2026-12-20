@@ -4,7 +4,14 @@ import type { VehicleMonthReport } from '@/lib/data/reports';
 import { monthLabel } from '@/lib/data/settlements';
 import type { EntryDetailData } from '@/components/admin/EntryDetailModal';
 import { formatSar } from '@/lib/format';
-import { ReportLines, ReportSection, ReportSignatureFooter, ReportTable, money } from './ReportTable';
+import {
+  EditedByAdminTag,
+  ReportLines,
+  ReportSection,
+  ReportSignatureFooter,
+  ReportTable,
+  money,
+} from './ReportTable';
 
 const PAID_BY: Record<string, string> = { driver: 'Driver', company: 'Company', office: 'Office' };
 const until = (to: string | null) => (to ? `to ${to}` : 'onward');
@@ -223,6 +230,12 @@ export function VehicleMonthReportView({
           {x.notes && (
             <span className="block text-zinc-500 print:text-zinc-700">{x.notes}</span>
           )}
+          <EditedByAdminTag
+            editedAt={x.admin_edited_at}
+            originalAmount={x.original_amount}
+            currentAmount={x.amount}
+            reason={x.admin_edit_reason}
+          />
         </>
       ),
     },
@@ -261,6 +274,9 @@ export function VehicleMonthReportView({
                     collectedBy: x.collected_by,
                     collectedByRole: x.collected_by_role,
                     collectedAt: x.collected_at,
+                    originalAmount: x.original_amount ?? null,
+                    adminEditedAt: x.admin_edited_at ?? null,
+                    adminEditReason: x.admin_edit_reason ?? null,
                   })
                 }
               >
@@ -285,6 +301,12 @@ export function VehicleMonthReportView({
           {e.description && (
             <span className="block text-zinc-500 print:text-zinc-700">{e.description}</span>
           )}
+          <EditedByAdminTag
+            editedAt={e.admin_edited_at}
+            originalAmount={e.original_amount}
+            currentAmount={e.amount}
+            reason={e.admin_edit_reason}
+          />
         </>
       ),
     },
@@ -317,6 +339,9 @@ export function VehicleMonthReportView({
                         paymentMethod: e.payment_method,
                         paidBy: e.paid_by,
                         receiptUrl: e.receipt,
+                        originalAmount: e.original_amount ?? null,
+                        adminEditedAt: e.admin_edited_at ?? null,
+                        adminEditReason: e.admin_edit_reason ?? null,
                       })
                     }
                   >
@@ -563,7 +588,20 @@ export function VehicleMonthReportView({
             empty="No vouchers in this month."
             columns={[
               { label: 'Date', cell: (v) => v.date },
-              { label: 'Payer', cell: (v) => v.payer ?? '–' },
+              {
+                label: 'Payer',
+                cell: (v) => (
+                  <>
+                    <span>{v.payer ?? '–'}</span>
+                    <EditedByAdminTag
+                      editedAt={v.admin_edited_at}
+                      originalAmount={v.original_amount}
+                      currentAmount={v.amount}
+                      reason={v.admin_edit_reason}
+                    />
+                  </>
+                ),
+              },
               { label: 'Ref', cell: (v) => v.reference ?? '' },
               { label: 'Amount', num: true, cell: (v) => money(v.amount) },
               { label: 'Status', cell: (v) => v.status },

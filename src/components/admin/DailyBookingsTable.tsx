@@ -147,6 +147,22 @@ function LedgerTableBlock({
                 {showSubtitles && row.subtitle && (
                   <p className="text-[11px] text-ink-soft">{row.subtitle}</p>
                 )}
+                {row.adminEditedAt && (() => {
+                  const voucherTotal = Object.values(row.vouchersByPayer).reduce((s, n) => s + n, 0);
+                  const currentAmt = row.kind === 'expense'
+                    ? row.expenseAmount
+                    : row.cashRevenue + row.otherRevenue + voucherTotal;
+                  const amountChanged =
+                    row.originalAmount != null && Number(row.originalAmount) !== Number(currentAmt);
+                  return (
+                    <span
+                      className="mt-0.5 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold bg-blue-100 text-blue-800 dark:bg-blue-950/50 dark:text-blue-300 [print-color-adjust:exact]"
+                      title={row.adminEditReason ?? undefined}
+                    >
+                      Edited by Admin{amountChanged ? ` · Was ${formatAmount(row.originalAmount!)}` : ''}
+                    </span>
+                  );
+                })()}
               </td>
               {showCashCol && (
                 <td className="py-2.5 px-3 text-right font-semibold text-emerald-700 dark:text-emerald-400 print:py-1.5 print:px-2">
@@ -257,6 +273,7 @@ export function DailyBookingsTable({
   end,
   printConfig,
   onOpenReceipt,
+  onUpdated,
   emptyTitle = 'No rides or expenses recorded in this date range',
 }: {
   rides: RangeRide[];
@@ -266,6 +283,7 @@ export function DailyBookingsTable({
   end: string;
   printConfig?: LedgerPrintConfig | null;
   onOpenReceipt?: (path: string) => void;
+  onUpdated?: () => void;
   emptyTitle?: string;
 }) {
   const [filter, setFilter] = useState<LedgerFilter>('all');
@@ -474,6 +492,7 @@ export function DailyBookingsTable({
       <EntryDetailModal
         lookup={inspectLookup}
         onClose={() => setInspectLookup(null)}
+        onSaved={onUpdated}
         onOpenReceipt={
           onOpenReceipt
             ? (path) => {

@@ -100,6 +100,7 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
   const [error, setError] = useState<string | null>(null);
   const [receiptPath, setReceiptPath] = useState<string | null>(null);
   const [inspectedEntry, setInspectedEntry] = useState<EntryDetailData | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
 
   const [vehicleSections, setVehicleSections] = useState<VehicleReportPrintSections>(
     DEFAULT_VEHICLE_PRINT_SECTIONS
@@ -212,7 +213,7 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
       active = false;
       controller.abort();
     };
-  }, [kind, selectedId, periodMode, month, fromDate, toDate, periodToken]);
+  }, [kind, selectedId, periodMode, month, fromDate, toDate, periodToken, reloadTick]);
 
   const choose = (k: Kind, id: string) => {
     const key = `${k}:${id}:${periodToken}`;
@@ -815,6 +816,11 @@ function ReportsPage({ initialOptions }: { initialOptions?: ReportsOptionsData }
       <EntryDetailModal
         entry={inspectedEntry}
         onClose={() => setInspectedEntry(null)}
+        onSaved={() => {
+          reportCache.clear();
+          setLoading(true);
+          setReloadTick((k) => k + 1);
+        }}
         onOpenReceipt={(path) => {
           setInspectedEntry(null);
           setReceiptPath(path);

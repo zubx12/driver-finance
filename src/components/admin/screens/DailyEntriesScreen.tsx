@@ -38,6 +38,7 @@ export default function AdminTransactionsPage({
   const [totalPages, setTotalPages] = useState(initialData?.totalPages ?? 1);
   const [receiptPath, setReceiptPath] = useState<string | null>(null);
   const [inspectLookup, setInspectLookup] = useState<{ type: 'ride' | 'expense'; id: string } | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
 
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const seededRef = useRef(Boolean(initialData));
@@ -67,10 +68,11 @@ export default function AdminTransactionsPage({
   }, []);
 
   useEffect(() => {
-    if (seededRef.current) {
+    if (seededRef.current && reloadTick === 0) {
       seededRef.current = false;
       return;
     }
+    seededRef.current = false;
 
     const key = cacheKey(filter, debouncedSearch, page, limit);
     const controller = new AbortController();
@@ -111,7 +113,7 @@ export default function AdminTransactionsPage({
       active = false;
       controller.abort();
     };
-  }, [filter, debouncedSearch, page, limit, applyResult]);
+  }, [filter, debouncedSearch, page, limit, applyResult, reloadTick]);
 
   const changeFilter = (next: DailyTrxType) => {
     if (next === filter) return;
@@ -280,6 +282,11 @@ export default function AdminTransactionsPage({
       <EntryDetailModal
         lookup={inspectLookup}
         onClose={() => setInspectLookup(null)}
+        onSaved={() => {
+          pageCache.clear();
+          setLoading(true);
+          setReloadTick((k) => k + 1);
+        }}
         onOpenReceipt={(path) => {
           setInspectLookup(null);
           setReceiptPath(path);
