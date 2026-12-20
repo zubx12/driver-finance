@@ -469,6 +469,46 @@ export function DriverStatementView({
         </ReportSection>
       )}
 
+      {(st.payouts ?? []).length > 0 && (
+        <ReportSection
+          title="Payouts Paid to Driver"
+          accent="emerald"
+          note={`${(st.payouts ?? []).length} payout(s) · ${formatSar((st.payouts ?? []).reduce((t, p) => t + Number(p.amount), 0))}`}
+        >
+          <ReportTable
+            rows={st.payouts ?? []}
+            empty="No payouts."
+            columns={[
+              { label: 'Date', cell: (p) => p.date },
+              { label: 'Type', cell: (p) => p.payout_type.replace('_', ' ') },
+              {
+                label: 'Method',
+                cell: (p) =>
+                  (p.method === 'bank_transfer' ? 'Bank transfer' : 'Cash') +
+                  (p.reference ? `, ref ${p.reference}` : ''),
+              },
+              {
+                label: 'Confirmation',
+                cell: (p) =>
+                  p.driver_ack_status === 'acknowledged'
+                    ? 'Confirmed by driver'
+                    : p.driver_ack_status === 'disputed'
+                      ? `Disputed${p.driver_ack_note ? `: ${p.driver_ack_note}` : ''}`
+                      : 'Recorded',
+              },
+              { label: 'Amount', num: true, cell: (p) => money(p.amount) },
+            ]}
+            footer={[
+              'Total',
+              '',
+              '',
+              '',
+              sum(st.payouts ?? []),
+            ]}
+          />
+        </ReportSection>
+      )}
+
       <ReportSignatureFooter showSignatureBlock={sections.showSignatureBlock} />
     </article>
   );

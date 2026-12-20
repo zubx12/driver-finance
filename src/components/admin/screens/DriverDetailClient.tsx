@@ -20,6 +20,7 @@ import { AdminAddExpenseModal } from '@/components/admin/AdminAddExpenseModal';
 import { LedgerActionsMenu } from '@/components/admin/LedgerActionsMenu';
 import { ReceiptModal } from '@/components/admin/ReceiptModal';
 import { DriverCashVouchers } from '@/components/admin/DriverCashVouchers';
+import { DriverPayModal } from '@/components/admin/DriverPayModal';
 import { DriverRecordHandoverModal } from '@/components/admin/DriverRecordHandoverModal';
 import { DriverSettlementsPay } from '@/components/admin/DriverSettlementsPay';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -795,20 +796,41 @@ export function DriverDetailClient({
                           : 'SAR 0 — All settled'}
                     </p>
                   </div>
-                  <DriverRecordHandoverModal
-                    driverId={id}
-                    driverName={driver.name}
-                    suggestedAmount={
-                      Number(liveBalance.running_balance) > 0
-                        ? Number(liveBalance.running_balance)
-                        : undefined
-                    }
-                    onRecorded={refreshFinance}
-                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <DriverPayModal
+                      driverId={id}
+                      driverName={driver.name}
+                      primary={Number(liveBalance.running_balance) < 0}
+                      suggestedAmount={
+                        Number(liveBalance.running_balance) < 0
+                          ? -Number(liveBalance.running_balance)
+                          : undefined
+                      }
+                      periodMonth={selectedMonth.value}
+                      onPaid={refreshFinance}
+                    />
+                    <DriverRecordHandoverModal
+                      driverId={id}
+                      driverName={driver.name}
+                      variant={Number(liveBalance.running_balance) < 0 ? 'outline' : 'default'}
+                      suggestedAmount={
+                        Number(liveBalance.running_balance) > 0
+                          ? Number(liveBalance.running_balance)
+                          : undefined
+                      }
+                      onRecorded={refreshFinance}
+                    />
+                  </div>
                 </div>
 
                 {/* Exact formula breakdown tiles */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-3 border-t border-line text-xs">
+                <div
+                  className={`grid grid-cols-2 ${
+                    Number(liveBalance.payouts_paid ?? 0) > 0
+                      ? 'sm:grid-cols-5'
+                      : 'sm:grid-cols-4'
+                  } gap-2.5 pt-3 border-t border-line text-xs`}
+                >
                   <div className="rounded-xl bg-canvas px-3 py-2">
                     <p className="text-ink-soft">Cash + Driver Vouchers</p>
                     <p className="font-bold text-sm tabular-nums text-emerald-700 dark:text-emerald-400 mt-0.5">
@@ -850,6 +872,14 @@ export function DriverDetailClient({
                       </p>
                     )}
                   </div>
+                  {Number(liveBalance.payouts_paid ?? 0) > 0 && (
+                    <div className="rounded-xl bg-canvas px-3 py-2">
+                      <p className="text-ink-soft">Paid to Driver</p>
+                      <p className="font-bold text-sm tabular-nums text-emerald-700 dark:text-emerald-400 mt-0.5">
+                        +{formatSar(liveBalance.payouts_paid)}
+                      </p>
+                    </div>
+                  )}
                 </div>
               </CardContent>
             </Card>

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LayoutDashboard, Users, Car, Menu, ClipboardList, LogOut, Inbox, Ticket, BarChart3, Calendar, PanelLeftClose, PanelLeftOpen, type LucideIcon } from 'lucide-react';
+import { LayoutDashboard, Users, Car, Menu, ClipboardList, LogOut, Inbox, Ticket, Wallet, BarChart3, Calendar, PanelLeftClose, PanelLeftOpen, type LucideIcon } from 'lucide-react';
 import { useState, useSyncExternalStore } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useAdminCounts, type AdminCounts } from '@/lib/data/adminCounts';
@@ -29,6 +29,7 @@ const NAV: NavGroup[] = [
   ] },
   { label: 'Finance', items: [
     { name: 'Vouchers', href: '/admin/vouchers', icon: Ticket, count: c => c.vouchers_outstanding },
+    { name: 'Payroll', href: '/admin/payroll', icon: Wallet },
   ] },
   { label: 'Reports', items: [
     { name: 'Reports', href: '/admin/reports', icon: BarChart3 },

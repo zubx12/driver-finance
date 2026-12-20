@@ -27,6 +27,7 @@ export interface DriverSettlement {
   expenses_paid: number;
   driver_pay: number;
   handovers_confirmed: number;
+  payouts_paid?: number;
   closing_balance: number;
   handovers_submitted: number;
   handovers_submitted_count: number;
@@ -121,6 +122,66 @@ export async function recordAdminHandover(args: {
   });
   if (error) throw new Error(error.message);
   return data as string;
+}
+
+export type PayoutType = 'salary' | 'commission' | 'advance' | 'reimbursement' | 'final_clearance';
+
+export interface DriverPayout {
+  id: string;
+  date: string;
+  amount: number;
+  payout_type: PayoutType | string;
+  method: 'cash' | 'bank_transfer' | string;
+  reference: string | null;
+  notes: string | null;
+  driver_ack_status: 'recorded' | 'acknowledged' | 'disputed' | string;
+  driver_ack_at?: string | null;
+  driver_ack_note?: string | null;
+  voided_at?: string | null;
+}
+
+export async function recordDriverPayout(args: {
+  driverId: string;
+  amount: number;
+  payoutDate: string;
+  payoutType: PayoutType;
+  method: 'cash' | 'bank_transfer';
+  reference?: string;
+  notes?: string;
+  periodMonth?: string;
+}): Promise<{ ids: string[] }> {
+  const res = await fetch('/api/admin/payouts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(args),
+  });
+  const body = (await res.json().catch(() => ({}))) as { ids?: string[]; message?: string };
+  if (!res.ok) throw new Error(body.message ?? 'Could not record payout');
+  return { ids: body.ids ?? [] };
+}
+
+export async function voidDriverPayout(payoutId: string, reason: string): Promise<void> {
+  const res = await fetch('/api/admin/void-payout', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ payoutId, reason }),
+  });
+  const body = (await res.json().catch(() => ({}))) as { message?: string };
+  if (!res.ok) throw new Error(body.message ?? 'Could not void payout');
+}
+
+export async function ackDriverPayout(args: {
+  payoutId: string;
+  status: 'acknowledged' | 'disputed';
+  note?: string;
+}): Promise<void> {
+  const res = await fetch('/api/driver/payouts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(args),
+  });
+  const body = (await res.json().catch(() => ({}))) as { message?: string };
+  if (!res.ok) throw new Error(body.message ?? 'Could not update confirmation');
 }
 
 export async function quickSettleDriverMonth(args: {

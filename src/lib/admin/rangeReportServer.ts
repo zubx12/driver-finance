@@ -457,7 +457,7 @@ export async function fetchDriverCustomRangeStatement(
   const admin = getServiceAdmin();
   const toNext = addOneDay(to);
 
-  const [drvRes, empRes, assignRes, cashRes, voucherRes, expRes, handRes, livePayLines] =
+  const [drvRes, empRes, assignRes, cashRes, voucherRes, expRes, handRes, payoutRes, livePayLines] =
     await Promise.all([
       admin.from('drivers').select('id, name, status').eq('id', driverId).single(),
       admin
@@ -514,6 +514,17 @@ export async function fetchDriverCustomRangeStatement(
         .gte('handover_date', from)
         .lte('handover_date', to)
         .order('handover_date')
+        .order('created_at'),
+      admin
+        .from('driver_payouts')
+        .select(
+          'id, payout_date, amount, payout_type, method, reference, notes, driver_ack_status, driver_ack_at, driver_ack_note'
+        )
+        .eq('driver_id', driverId)
+        .is('voided_at', null)
+        .gte('payout_date', from)
+        .lte('payout_date', to)
+        .order('payout_date')
         .order('created_at'),
       computeLivePayLines({ driverId, from, to }),
     ]);
@@ -585,8 +596,22 @@ export async function fetchDriverCustomRangeStatement(
   const handDisputedSum = round2(
     handovers.filter((h) => h.status === 'disputed').reduce((s, h) => s + h.amount, 0)
   );
+  const payouts = (payoutRes.data ?? []).map((p) => ({
+    id: p.id as string,
+    date: p.payout_date as string,
+    amount: Number(p.amount),
+    payout_type: String(p.payout_type),
+    method: String(p.method),
+    reference: (p.reference as string | null) ?? null,
+    notes: (p.notes as string | null) ?? null,
+    driver_ack_status: String(p.driver_ack_status ?? 'recorded'),
+    driver_ack_at: (p.driver_ack_at as string | null) ?? null,
+    driver_ack_note: (p.driver_ack_note as string | null) ?? null,
+  }));
+  const payoutsPaid = round2(payouts.reduce((s, p) => s + p.amount, 0));
+
   const livePay = round2(livePayLines.reduce((s, l) => s + l.amount, 0));
-  const closingBalance = round2(cashSum + vSum - expSum - handConfirmed);
+  const closingBalance = round2(cashSum + vSum - expSum - handConfirmed + payoutsPaid);
 
   return {
     settlement: {
@@ -602,6 +627,7 @@ export async function fetchDriverCustomRangeStatement(
       expenses_paid: expSum,
       driver_pay: 0,
       handovers_confirmed: handConfirmed,
+      payouts_paid: payoutsPaid,
       closing_balance: closingBalance,
       handovers_submitted: handSubmittedSum,
       handovers_submitted_count: handSubmitted.length,
@@ -625,5 +651,6 @@ export async function fetchDriverCustomRangeStatement(
     vouchers_collected: vouchersCollected,
     expenses_paid: expensesPaid,
     handovers,
+    payouts,
   };
 }

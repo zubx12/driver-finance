@@ -13,6 +13,8 @@ interface DriverRecordHandoverModalProps {
   driverId: string;
   driverName: string;
   suggestedAmount?: number;
+  variant?: 'default' | 'outline';
+  label?: string;
   onRecorded: () => void;
 }
 
@@ -20,6 +22,8 @@ export function DriverRecordHandoverModal({
   driverId,
   driverName,
   suggestedAmount,
+  variant = 'default',
+  label = 'Receive Cash',
   onRecorded,
 }: DriverRecordHandoverModalProps) {
   const [open, setOpen] = useState(false);
@@ -81,11 +85,16 @@ export function DriverRecordHandoverModal({
       <Button
         type="button"
         size="sm"
+        variant={variant}
         onClick={openModal}
-        className="h-9 rounded-lg bg-navy hover:bg-navy-light text-white gap-1.5 text-xs font-semibold shrink-0"
+        className={
+          variant === 'default'
+            ? 'h-9 rounded-lg bg-navy hover:bg-navy-light text-white gap-1.5 text-xs font-semibold shrink-0'
+            : 'h-9 rounded-lg gap-1.5 text-xs font-semibold shrink-0'
+        }
       >
         <Banknote className="h-4 w-4" />
-        Record Handover
+        {label}
       </Button>
 
       {open && (

@@ -1,11 +1,14 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowUpFromLine, ChevronDown, ChevronUp, Wallet } from 'lucide-react';
+import { ArrowUpFromLine, CheckCircle2, ChevronDown, ChevronUp, AlertTriangle, Wallet } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
 import { useMyExpenses, useMyHandovers, useMyRides } from '@/lib/db/use-my-entries';
 import { MySettlementCard } from '@/components/driver/MySettlementCard';
+import { ackDriverPayout, type DriverPayout } from '@/lib/data/settlements';
+import { useToast } from '@/components/ui/ToastProvider';
 import { formatSar } from '@/lib/format';
 import {
   calculateCashInHand,
@@ -16,10 +19,56 @@ import {
 } from '@/lib/finance-service';
 
 export default function DriverCashPage() {
+  const toast = useToast();
   const allRides = useMyRides() ?? [];
   const allExpenses = useMyExpenses() ?? [];
   const allHandovers = useMyHandovers() ?? [];
   const [showAllActivity, setShowAllActivity] = useState(false);
+  const [payouts, setPayouts] = useState<DriverPayout[]>([]);
+  const [ackBusyId, setAckBusyId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    let active = true;
+    fetch('/api/driver/payouts')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((body: { payouts?: DriverPayout[] } | null) => {
+        if (active && body?.payouts) setPayouts(body.payouts);
+      })
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleAckPayout = async (payoutId: string, status: 'acknowledged' | 'disputed') => {
+    if (ackBusyId) return;
+    let note: string | undefined;
+    if (status === 'disputed') {
+      const entered = window.prompt('What is wrong with this payout?');
+      if (!entered || !entered.trim()) return;
+      note = entered.trim();
+    }
+    setAckBusyId(payoutId);
+    try {
+      await ackDriverPayout({ payoutId, status, note });
+      setPayouts((prev) =>
+        prev.map((p) =>
+          p.id === payoutId ? { ...p, driver_ack_status: status, driver_ack_note: note ?? null } : p
+        )
+      );
+      toast.success(
+        status === 'acknowledged' ? 'Receipt Confirmed' : 'Issue Sent to Office',
+        status === 'acknowledged'
+          ? 'Thank you for confirming this payout.'
+          : 'The office will review your note.'
+      );
+    } catch (err) {
+      toast.error('Could Not Update', err instanceof Error ? err.message : 'Please try again.');
+    } finally {
+      setAckBusyId(null);
+    }
+  };
 
   const cashInHand = calculateCashInHand(allRides, allExpenses, allHandovers);
   const ledger = generateLedger(allRides, allExpenses, allHandovers).reverse();
@@ -119,6 +168,69 @@ export default function DriverCashPage() {
                 </Card>
               );
             })}
+          </div>
+        </section>
+      )}
+
+      {/* Payouts Received from Office */}
+      {payouts.length > 0 && (
+        <section className="space-y-2.5">
+          <h2 className="text-sm font-bold text-ink px-0.5">Money Office Paid You</h2>
+          <div className="space-y-2">
+            {payouts.slice(0, 8).map((p) => (
+              <Card key={p.id} className="border-line bg-surface">
+                <CardContent className="p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <div className="font-bold text-base tabular-nums text-success">
+                        + {formatSar(p.amount)}
+                      </div>
+                      <div className="text-xs text-ink-soft">
+                        {p.date} · {p.payout_type.replace('_', ' ')} ·{' '}
+                        {p.method === 'bank_transfer' ? 'Bank Transfer' : 'Cash'}
+                        {p.reference ? ` · #${p.reference}` : ''}
+                      </div>
+                      {p.notes && <div className="text-xs text-ink-soft mt-0.5">{p.notes}</div>}
+                    </div>
+                    {p.driver_ack_status === 'acknowledged' ? (
+                      <span className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-full bg-success/10 text-success shrink-0">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Confirmed
+                      </span>
+                    ) : p.driver_ack_status === 'disputed' ? (
+                      <span className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-full bg-danger/10 text-danger shrink-0">
+                        <AlertTriangle className="h-3.5 w-3.5" />
+                        Reported
+                      </span>
+                    ) : null}
+                  </div>
+
+                  {p.driver_ack_status === 'recorded' && (
+                    <div className="flex gap-2 pt-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={ackBusyId === p.id}
+                        onClick={() => void handleAckPayout(p.id, 'acknowledged')}
+                        className="flex-1 h-9 rounded-xl bg-success hover:opacity-90 text-white text-xs font-bold"
+                      >
+                        {ackBusyId === p.id ? 'Saving…' : 'Got It · Received'}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={ackBusyId === p.id}
+                        onClick={() => void handleAckPayout(p.id, 'disputed')}
+                        className="h-9 rounded-xl text-xs font-bold text-danger border-danger/30"
+                      >
+                        Wrong Amount
+                      </Button>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            ))}
           </div>
         </section>
       )}

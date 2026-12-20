@@ -11,6 +11,7 @@ import { quickSettleDriverMonth } from '@/lib/data/settlements';
 import { SettlementBreakdown, balanceWords, signed } from '@/components/SettlementBreakdown';
 import { riyadhToday } from '@/lib/dates';
 import { formatAmount, formatSar } from '@/lib/format';
+import { voidDriverPayout } from '@/lib/data/settlements';
 import { useToast } from '@/components/ui/ToastProvider';
 
 // Driver workspace, "Cash & Settlements" tab: the selected month's cash
@@ -73,8 +74,29 @@ export function DriverCashVouchers({
   if (error) return <p role="alert" className="text-sm text-red-600">{error}</p>;
 
   const handed = st?.handovers ?? [];
+  const payouts = st?.payouts ?? [];
   const byStatus = (s: string) =>
     handed.filter((h) => h.status === s).reduce((t, h) => t + Number(h.amount), 0);
+
+  const handleVoidPayout = async (payoutId: string) => {
+    const reason = window.prompt('Reason for voiding this payout?');
+    if (!reason || !reason.trim()) return;
+    try {
+      await voidDriverPayout(payoutId, reason.trim());
+      toast.success('Payout voided');
+      onSettled?.();
+      setSt((prev) =>
+        prev
+          ? {
+              ...prev,
+              payouts: (prev.payouts ?? []).filter((p) => p.id !== payoutId),
+            }
+          : prev
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not void payout');
+    }
+  };
 
   const today = riyadhToday();
   const settlement = st?.settlement;
@@ -386,6 +408,45 @@ export function DriverCashVouchers({
                 </li>
               ))}
             </ul>
+          )}
+
+          {payouts.length > 0 && (
+            <div className="pt-3 mt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                Payouts Paid to Driver ({payouts.length})
+              </p>
+              <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                {payouts.map((p) => (
+                  <li key={p.id} className="flex items-start justify-between gap-2 py-1.5">
+                    <span>
+                      {p.date} · {p.payout_type.replace('_', ' ')} ·{' '}
+                      {p.method === 'bank_transfer' ? 'bank transfer' : 'cash'}
+                      {p.reference ? ` · ref ${p.reference}` : ''}
+                      <span className="block text-xs text-zinc-500">
+                        {p.driver_ack_status === 'acknowledged'
+                          ? 'Driver confirmed receipt'
+                          : p.driver_ack_status === 'disputed'
+                            ? `Driver disputed${p.driver_ack_note ? `: ${p.driver_ack_note}` : ''}`
+                            : 'Sent to driver'}
+                        {p.notes ? ` · ${p.notes}` : ''}
+                      </span>
+                    </span>
+                    <span className="flex items-center gap-2 shrink-0">
+                      <span className="tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
+                        +{money(p.amount)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleVoidPayout(p.id)}
+                        className="text-[11px] text-rose-600 hover:underline cursor-pointer"
+                      >
+                        Void
+                      </button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </CardContent>
       </Card>

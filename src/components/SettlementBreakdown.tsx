@@ -50,6 +50,9 @@ export function SettlementBreakdown({
           : undefined,
     },
     { label: 'Cash handed over', value: -s.handovers_confirmed },
+    ...(Number(s.payouts_paid ?? 0) > 0
+      ? [{ label: 'Payouts paid to driver', value: Number(s.payouts_paid) }]
+      : []),
   ];
   return (
     <div className="text-sm">

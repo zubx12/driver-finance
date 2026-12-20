@@ -1,5 +1,5 @@
 import { createClient } from '@/lib/supabase/client';
-import type { DriverSettlement } from '@/lib/data/settlements';
+import type { DriverPayout, DriverSettlement } from '@/lib/data/settlements';
 import type { CsvCell } from '@/lib/csv';
 
 // Monthly vehicle report and driver statement (Phase 7F, money-flow plan §5).
@@ -72,6 +72,7 @@ export interface DriverStatement {
     date: string; amount: Num; status: 'submitted' | 'confirmed' | 'disputed'; method: string;
     reference: string | null; admin_note: string | null;
   }[];
+  payouts?: DriverPayout[];
 }
 
 export async function fetchVehicleMonthReport(vehicleId: string, month: string): Promise<VehicleMonthReport> {
@@ -150,6 +151,7 @@ export function driverStatementCsv(st: DriverStatement, driverName: string): Csv
     [],
     ['Opening balance', s.opening_balance], ['Cash collected', s.cash_collected], ['Vouchers collected', s.vouchers_collected],
     ['Expenses paid', -s.expenses_paid], ['Driver pay', -s.driver_pay], ['Handed over (confirmed)', -s.handovers_confirmed],
+    ...(Number(s.payouts_paid ?? 0) > 0 ? [['Payouts paid to driver', s.payouts_paid ?? 0]] : []),
     ['Closing balance', s.closing_balance],
     ...(s.status === 'closed' ? [
       ['Paid at settlement', s.settled_amount ?? 0],

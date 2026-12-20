@@ -74,6 +74,7 @@ export interface DriverLiveBalance {
   total_driver_pay?: number;
   draft_driver_pay: number;
   handovers_confirmed: number;
+  payouts_paid?: number;
   handovers_submitted_count: number;
   handovers_submitted: number;
   running_balance: number;
